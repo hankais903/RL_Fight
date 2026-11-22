@@ -27,8 +27,23 @@ const PARAMS := {
 	"c_jumps": ["跳數", 2.0, 12.0, 1.0, 6.0, "個", "chain"],
 	"c_dist": ["跳距", 1.0, 5.0, 0.1, 2.5, "公尺", "chain"],
 	"c_dmg": ["傷害", 0.5, 4.0, 0.1, 1.5, "倍", "chain"],
+	"fl_ang": ["角度", 40.0, 180.0, 10.0, 90.0, "度", "flame"],
+	"fl_len": ["長度", 2.0, 7.0, 0.5, 4.0, "公尺", "flame"],
+	"fl_burn": ["燒傷", 1.0, 6.0, 0.5, 3.0, "秒", "flame"],
+	"g_time": ["持續", 1.0, 8.0, 0.5, 3.0, "秒", "guard"],
+	"g_ref": ["反震", 0.5, 4.0, 0.1, 1.0, "倍", "guard"],
+	"g_knock": ["震退", 0.0, 3.0, 0.1, 1.0, "公尺", "guard"],
+	"cl_n": ["數量", 1.0, 4.0, 1.0, 2.0, "個", "clone"],
+	"cl_time": ["持續", 2.0, 10.0, 0.5, 4.0, "秒", "clone"],
+	"cl_dmg": ["傷害", 0.2, 1.5, 0.1, 0.6, "倍", "clone"],
+	"pm_r": ["範圍", 1.5, 4.5, 0.1, 2.6, "公尺", "palm"],
+	"pm_dmg": ["傷害", 1.0, 8.0, 0.5, 3.0, "倍", "palm"],
+	"pm_knock": ["擊飛", 0.0, 4.0, 0.1, 2.0, "公尺", "palm"],
+	"u_r": ["範圍", 3.0, 7.0, 0.5, 5.0, "公尺", "ult"],
+	"u_dmg": ["傷害", 1.0, 8.0, 0.5, 3.0, "倍", "ult"],
+	"u_knock": ["擊飛", 0.0, 6.0, 0.5, 3.5, "公尺", "ult"],
 }
-var val := {"range": 2.5, "dmg": 1.5, "knock": 2.0, "p_len": 4.0, "p_dmg": 0.5, "p_wid": 0.8, "f_hits": 8.0, "f_dmg": 0.6, "f_fin": 2.0, "s_range": 3.5, "s_time": 2.5, "s_amp": 2.0, "c_jumps": 6.0, "c_dist": 2.5, "c_dmg": 1.5}
+var val := {"range": 2.5, "dmg": 1.5, "knock": 2.0, "p_len": 4.0, "p_dmg": 0.5, "p_wid": 0.8, "f_hits": 8.0, "f_dmg": 0.6, "f_fin": 2.0, "s_range": 3.5, "s_time": 2.5, "s_amp": 2.0, "c_jumps": 6.0, "c_dist": 2.5, "c_dmg": 1.5, "fl_ang": 90.0, "fl_len": 4.0, "fl_burn": 3.0, "g_time": 3.0, "g_ref": 1.0, "g_knock": 1.0, "cl_n": 2.0, "cl_time": 4.0, "cl_dmg": 0.6, "pm_r": 2.6, "pm_dmg": 3.0, "pm_knock": 2.0, "u_r": 5.0, "u_dmg": 3.0, "u_knock": 3.5}
 var skill := "quake"           # 目前在看哪個技能的數值
 var rows := {}                 # 參數名稱 → 那一列滑桿（切換技能時顯示或隱藏）
 var layout := "ring"           # 敵人的隊形：ring 三圈、line 四個方向各排一直排
@@ -123,6 +138,13 @@ func _reset() -> void:
 				i += 1
 	last_hits = 0
 	last_kills = 0
+	blocked = 0
+	hurts = 0
+	time_stop = false
+	for it in ult_marks:
+		if is_instance_valid(it[1]): (it[1] as Node).queue_free()
+	ult_marks.clear()
+	if dim != null: dim.color.a = 0.0
 
 func _spawn(kind: String, pos: Vector3) -> void:
 	var mul: float = {"runner": 0.97, "tank": 1.25}.get(kind, 1.0)
@@ -137,7 +159,7 @@ func _spawn(kind: String, pos: Vector3) -> void:
 	ea.seek(randf() * ea.current_animation_length, true)
 	ea.speed_scale = 0.0
 	enemies.append({"kind": kind, "node": node, "anim": ea, "fix": rig.fix, "meshes": rig.meshes, "move": rig.move, "move_speed": rig.move_speed, "mul": mul,
-		"pos": pos, "hp": ENEMY_HP[kind], "dead": false, "flash": 0.0, "stun": 0.0, "push": null, "life": 0.0, "frozen": 0.0, "ice": null})
+		"pos": pos, "hp": ENEMY_HP[kind], "dead": false, "flash": 0.0, "stun": 0.0, "push": null, "life": 0.0, "frozen": 0.0, "ice": null, "burn": 0.0, "burn_tick": 0.0, "burn_fx": 0.0, "punch": -1.0, "punched": false, "atk": randf_range(0.5, 1.2)})
 
 func _update_enemies(dt: float) -> void:
 	for e in enemies:
@@ -157,8 +179,9 @@ func _update_enemies(dt: float) -> void:
 			continue
 		e.flash = maxf(0.0, e.flash - dt)
 		e.stun = maxf(0.0, e.stun - dt)
+		if e.burn > 0.0 and _burn_update(e, dt): continue       # 燒傷：持續扣血；燒死了就換到倒下的流程
 		var want: bool = e.flash > 0.0
-		for m in e.meshes: (m as MeshInstance3D).material_overlay = EnemyRig.flash_mat if want else (ice_mat if e.frozen > 0.0 else null)
+		for m in e.meshes: (m as MeshInstance3D).material_overlay = EnemyRig.flash_mat if want else (ice_mat if e.frozen > 0.0 else (burn_mat if e.burn > 0.0 else null))
 		# 被凍住：動作整個停住、不走也不轉身，時間到冰才碎掉
 		if e.frozen > 0.0:
 			e.frozen -= dt
@@ -170,8 +193,29 @@ func _update_enemies(dt: float) -> void:
 		var to: Vector3 = hero.position - (e.pos as Vector3)
 		to.y = 0
 		var d := to.length()
-		if e.stun <= 0.0:
+		if e.stun > 0.0: e.punch = -1.0                # 被打到：出到一半的拳被打斷
+		if e.stun <= 0.0 and e.punch >= 0.0:
+			# 出拳中（跟遊戲裡一樣：動作播到命中格才算打到）
+			e.punch += dt
+			if not e.punched and e.punch >= (EnemyRig.PUNCH_IMPACT - EnemyRig.PUNCH_ENTER) / 30.0 / EnemyRig.PUNCH_SPEED:
+				e.punched = true
+				_enemy_punch_lands(e)
+			if e.punch >= (EnemyRig.PUNCH_END - EnemyRig.PUNCH_ENTER) / 30.0 / EnemyRig.PUNCH_SPEED:
+				e.punch = -1.0
+				e.atk = randf_range(0.7, 1.4)
+		elif e.stun <= 0.0:
 			if ea.current_animation != e.move: ea.play(e.move, 0.2)
+			# 「走動」開著時，走到主角面前的敵人會出拳（測金鐘罩用）
+			if walking and d <= 1.3 + 0.25 * ((e.mul as float) - 1.0) + 0.1:
+				e.atk -= dt
+				if e.atk <= 0.0:
+					e.punch = 0.0
+					e.punched = false
+					ea.play("punch", 0.12, EnemyRig.PUNCH_SPEED)
+					ea.seek(EnemyRig.PUNCH_ENTER / 30.0, true)
+					if d > 0.01: node.rotation.y = atan2(to.x, to.z)
+					node.position = e.pos
+					continue
 			if walking and d > 1.3:
 				e.pos += to / d * (e.move_speed as float) * (e.mul as float) * 0.75 * dt
 				ea.speed_scale = 0.75
@@ -350,12 +394,12 @@ func _pierce() -> void:
 	_beam_fx(dir, origin)
 
 # 一個敵人挨一下（不擊退；打倒的話順著方向飛出去倒下）
-func _strike(e: Dictionary, dir: Vector3, dmg: float) -> void:
+func _strike(e: Dictionary, dir: Vector3, dmg: float, col := Color(1.0, 0.82, 0.3)) -> void:
 	if e.dead or not is_instance_valid(e.node): return
 	# 每一個被打到的都有自己的命中感：閃光、噴血、鏡頭再震一下
 	var at: Vector3 = (e.pos as Vector3) + Vector3(0, 1.25, 0)
 	if dmg < BASE_DMG:
-		_hit_fx(at, dir, 1.1)
+		_hit_fx(at, dir, 1.1, col)
 		sfx.play("hit", -3.0)
 		shake = maxf(shake, 0.28)
 	gore.burst(at, dir, 16 if dmg >= BASE_DMG else 10, 1.2)
@@ -1000,6 +1044,7 @@ func _freeze(e: Dictionary) -> void:
 	last_hits += 1
 	var fresh: bool = e.frozen <= 0.0
 	e.frozen = val.s_time
+	e.punch = -1.0
 	e.flash = 0.12
 	e.stun = 0.0
 	e.push = null
@@ -1079,10 +1124,10 @@ func _thaw(e: Dictionary) -> void:
 	sfx.play("hit", -10.0, 2.0)
 
 # ================= 技能：雷鏈（連鎖閃電） =================
-# 主角一掌打向最近的敵人，電流從他身上跳到旁邊最近的敵人，再跳到下一個，一路串下去（紫色）。
+# 主角一掌打向最近的敵人，電流從他身上跳到旁邊最近的敵人，再跳到下一個，一路串下去（綠色）。
 # 不看隊形：敵人站得越密跳得越多，散開就跳不遠。每跳一次傷害少一點，被電到的短暫麻痺。
 # 動作用正直拳，時間點跟穿透拳一樣（後手拉滿蓄力 → 後手打出去、送到一半就放電 → 手臂伸直停住）。
-const CHAIN_COL := Color(0.66, 0.36, 1.0)
+const CHAIN_COL := Color(0.2, 1.0, 0.35)
 const CHAIN_CHARGE := 0.4          # 蓄力幾秒
 const CHAIN_GAP := 0.075           # 每一跳之間隔多久（秒）
 const CHAIN_DECAY := 0.15          # 每跳一次傷害少幾成
@@ -1115,7 +1160,7 @@ func _cast_chain() -> void:
 	anim.seek(PIERCE_F_CHARGE / 30.0, true)
 	anim.speed_scale = (PIERCE_F_THRUST - PIERCE_F_CHARGE) / 30.0 / CHAIN_CHARGE
 	sfx.play("whoosh", -6.0, 0.7)
-	# 蓄力：後拉的拳頭上聚一團紫色的電光、身上泛紫
+	# 蓄力：後拉的拳頭上聚一團綠色的電光、身上泛綠
 	_fx_meshes()
 	var o := _fx_shader_piece(fx_quad, "fx_glow", CHAIN_COL)
 	orb = o[0]
@@ -1126,7 +1171,7 @@ func _cast_chain() -> void:
 	tw.set_parallel(true)
 	tw.tween_property(orb, "scale", Vector3.ONE * 1.4, CHAIN_CHARGE).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
 	tw.tween_method(func(v: float): om.set_shader_parameter("alpha", v), 0.3, 1.0, CHAIN_CHARGE)
-	hero_glow.albedo_color = Color(0.66, 0.36, 1.0, 0.0)
+	hero_glow.albedo_color = Color(0.2, 1.0, 0.35, 0.0)
 	create_tween().tween_property(hero_glow, "albedo_color:a", 0.45, CHAIN_CHARGE).set_ease(Tween.EASE_IN)
 	chain_sparks = 0.0
 
@@ -1222,8 +1267,8 @@ func _chain_hit(e: Dictionary, prev, from: Vector3, i: int) -> void:
 	e.stun = CHAIN_STUN
 	last_hits += 1
 	_number(at + Vector3(0, 0.8, 0), dmg)
-	_hit_fx(at, dir, 0.9, Color(0.75, 0.5, 1.0))
-	# 被電到的那一下：身上一團紫光
+	_hit_fx(at, dir, 0.9, Color(0.5, 1.0, 0.55))
+	# 被電到的那一下：身上一團綠光
 	var f := _fx_shader_piece(fx_quad, "fx_glow", CHAIN_COL)
 	var fl: MeshInstance3D = f[0]
 	var flm: ShaderMaterial = f[1]
@@ -1319,6 +1364,1064 @@ func _bolt_seg(holder: Node3D, mat: ShaderMaterial, p: Vector3, q: Vector3, widt
 		var bz := z if turn == 0 else -x
 		mi.transform = Transform3D(Basis(bx * width, y * l, bz), p)
 		holder.add_child(mi)
+
+# ================= 技能：烈焰掌（扇形噴火、燒傷） =================
+# 主角一掌往前推，噴出一片扇形的火（寫實的火：中心黃白、往外橘、紅、邊緣帶黑煙）。
+# 燒到的敵人當下只受一點傷，主要是著火後持續扣血——會邊走過來邊燒、走到一半倒下。
+# 動作用正直拳，時間點跟穿透拳、雷鏈一樣。火焰全部在空中，不在地上留東西。
+const FLAME_COL := Color(1.0, 0.45, 0.08)
+const FLAME_CHARGE := 0.4          # 蓄力幾秒
+const FLAME_HOLD := 0.42           # 手臂伸直停多久（火在噴的時間）
+const FLAME_SPEED := 13.0          # 火往前衝的速度（公尺／秒），離得越遠越晚被燒到
+const FLAME_HIT := 0.5             # 被火掃到當下的傷害（一拳的幾倍）
+const FLAME_TICK := 0.5            # 燒傷每幾秒扣一次
+const FLAME_TICK_DMG := 0.3        # 燒傷每次扣一拳的幾倍
+var burn_mat: StandardMaterial3D = null
+var flame_puffs := 0.0
+
+func _cast_flame() -> void:
+	_show_skill("flame")
+	if cast != null: return
+	var target = null
+	var best := 1e9
+	for e in enemies:
+		if e.dead: continue
+		var d: float = (e.pos as Vector3).distance_to(hero.position)
+		if d < best:
+			best = d
+			target = e
+	if target != null:
+		var to: Vector3 = (target.pos as Vector3) - hero.position
+		hero_yaw = atan2(to.x, to.z)
+	hero.rotation.y = hero_yaw
+	last_hits = 0
+	last_kills = 0
+	var fire_t := FLAME_CHARGE + (PIERCE_F_FIRE - PIERCE_F_THRUST) / 30.0 / PIERCE_THRUST_SPEED
+	var out_t := FLAME_CHARGE + (PIERCE_F_OUT - PIERCE_F_THRUST) / 30.0 / PIERCE_THRUST_SPEED
+	cast = {"skill": "flame", "t": 0.0, "done": false, "fire_t": fire_t, "out_t": out_t,
+		"total": out_t + FLAME_HOLD + (HeroRig.MOVES["cross"][5] - PIERCE_F_OUT) / 30.0 / HeroRig.RECOVER_SPEED + 0.3}
+	anim.play("cross", 0.08)
+	anim.seek(PIERCE_F_CHARGE / 30.0, true)
+	anim.speed_scale = (PIERCE_F_THRUST - PIERCE_F_CHARGE) / 30.0 / FLAME_CHARGE
+	sfx.play("whoosh", -6.0, 0.65)
+	# 蓄力：後拉的拳頭上聚一團火、身上泛青綠
+	_fx_meshes()
+	var o := _fx_shader_piece(fx_quad, "fx_glow", FLAME_COL)
+	orb = o[0]
+	var om: ShaderMaterial = o[1]
+	(orb as Node3D).global_position = _fist(false)
+	(orb as Node3D).scale = Vector3.ONE * 0.2
+	var tw := create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(orb, "scale", Vector3.ONE * 1.5, FLAME_CHARGE).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+	tw.tween_method(func(v: float): om.set_shader_parameter("alpha", v), 0.3, 1.0, FLAME_CHARGE)
+	hero_glow.albedo_color = Color(1.0, 0.42, 0.08, 0.0)
+	create_tween().tween_property(hero_glow, "albedo_color:a", 0.4, FLAME_CHARGE).set_ease(Tween.EASE_IN)
+	flame_puffs = 0.0
+
+func _flame_update(dt: float, real: float) -> void:
+	cast.t += dt
+	var t: float = cast.t
+	var out_t: float = cast.out_t
+	if t < FLAME_CHARGE:
+		anim.speed_scale = (PIERCE_F_THRUST - PIERCE_F_CHARGE) / 30.0 / FLAME_CHARGE
+		zoom = minf(2.4, zoom + real * 20.0)
+	elif t < out_t: anim.speed_scale = PIERCE_THRUST_SPEED
+	elif t < out_t + FLAME_HOLD: anim.speed_scale = 0.02
+	else: anim.speed_scale = HeroRig.RECOVER_SPEED
+	flame_puffs -= dt
+	if not cast.done:
+		var f := _fist(false)
+		if orb != null and is_instance_valid(orb): (orb as Node3D).global_position = f
+		# 拳頭上的火苗往上竄
+		if flame_puffs <= 0.0:
+			flame_puffs = 0.05
+			_flame_puff(f + Vector3(randf_range(-0.1, 0.1), 0.05, randf_range(-0.1, 0.1)), Vector3(randf_range(-0.3, 0.3), 1.5, randf_range(-0.3, 0.3)), 0.25, 0.5, 0.32, false, 2.0)
+		if t >= (cast.fire_t as float):
+			cast.done = true
+			_flame()
+	elif t < out_t + FLAME_HOLD * 0.75:
+		# 噴火期間持續從掌前往扇形裡噴
+		if flame_puffs <= 0.0:
+			flame_puffs = 0.03
+			_flame_jet()
+	if t >= (cast.total as float):
+		cast = null
+		anim.play("idle", 0.25)
+		anim.speed_scale = HeroRig.IDLE_SPEED
+
+# 一團火：從 pos 出發、以 vel 飛，大小從 s0 長到 s1，life 秒內被雜訊蝕光
+func _flame_puff(pos: Vector3, vel: Vector3, s0: float, s1: float, life: float, smoke := false, stretch := 1.7) -> void:
+	_fx_meshes()
+	var f := _fx_shader_piece(fx_strip, "fx_fire", Color.WHITE)
+	var mi: MeshInstance3D = f[0]
+	var m: ShaderMaterial = f[1]
+	m.set_shader_parameter("seed", randf() * 10.0)
+	m.set_shader_parameter("smoke", 1.0 if smoke else 0.0)
+	# 火舌順著飛的方向拉長（往上竄的就是直立的），寬的那一面盡量朝向鏡頭
+	var axis := vel.normalized() if vel.length() > 0.05 else Vector3.UP
+	var set_k := func(k: float):
+		var e := 1.0 - (1.0 - k) * (1.0 - k)
+		var p := pos + vel * life * e
+		var sz := lerpf(s0, s1, e)
+		var x := axis.cross(cam.position - p)
+		x = x.normalized() if x.length() > 0.01 else Vector3.RIGHT
+		mi.transform = Transform3D(Basis(x * sz, axis * sz * stretch, x.cross(axis)), p - axis * sz * stretch * 0.25)
+		m.set_shader_parameter("t", k)
+	set_k.call(0.0)
+	var tw := create_tween()
+	tw.tween_method(set_k, 0.0, 1.0, life)
+	tw.tween_callback(mi.queue_free)
+
+# 火的光暈：一團暖色的柔光（加亮），讓火有發光的感覺
+func _fire_glow(pos: Vector3, size: float, life: float, strength := 0.5) -> void:
+	var f := _fx_shader_piece(fx_quad, "fx_glow", Color(1.0, 0.42, 0.08))
+	var mi: MeshInstance3D = f[0]
+	var m: ShaderMaterial = f[1]
+	mi.position = pos
+	mi.scale = Vector3.ONE * size * 0.6
+	var tw := create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(mi, "scale", Vector3.ONE * size, life).set_ease(Tween.EASE_OUT)
+	tw.tween_method(func(v: float): m.set_shader_parameter("alpha", v), strength, 0.0, life)
+	tw.chain().tween_callback(mi.queue_free)
+
+# 扇形的火：不是把火舌橫著射出去（試過，從上面看像一片橘色的色塊，使用者說不自然），
+# 而是一道火牆從掌前往外燒過去——火的前緣在 FLAME_FRONT 秒內推到扇形的邊緣，
+# 經過的地方冒出一道道直立往上竄的火舌（跟敵人身上燒的火同一種，那個使用者說可以）。掌前另有幾道往前衝的短火舌當噴口。
+const FLAME_FRONT := 0.26
+func _flame_jet() -> void:
+	var from := _fist(true)
+	var half := deg_to_rad(val.fl_ang as float) * 0.5
+	var l: float = val.fl_len
+	var k := 0.0
+	if cast != null and cast.skill == "flame": k = clampf(((cast.t as float) - (cast.fire_t as float)) / FLAME_FRONT, 0.0, 1.0)
+	var front := maxf(0.6, l * (1.0 - (1.0 - k) * (1.0 - k)))
+	var base := Vector3(hero.position.x, 0, hero.position.z)
+	for i in 7:
+		var a := hero_yaw + randf_range(-half, half)
+		var d := Vector3(sin(a), 0, cos(a))
+		# 前緣還在推進時火集中在前緣，推到底之後整片扇形都在燒
+		var r := front * (randf_range(0.7, 1.0) if k < 1.0 else sqrt(randf_range(0.04, 1.0)))
+		var far := r / l
+		var p := base + d * r + Vector3(0, randf_range(0.15, 0.7), 0)
+		var s1 := randf_range(1.0, 1.5) * (0.75 + 0.5 * far)
+		_flame_puff(p, d * randf_range(0.6, 1.6) + Vector3(0, randf_range(1.1, 2.0), 0), s1 * 0.55, s1, randf_range(0.32, 0.5), false, 1.8)
+	# 噴口：掌前往前衝的短火舌
+	for i in 2:
+		var a2 := hero_yaw + randf_range(-half, half) * 0.6
+		var d2 := Vector3(sin(a2), 0, cos(a2))
+		_flame_puff(from + d2 * 0.15, d2 * randf_range(4.0, 6.5) + Vector3(0, 0.4, 0), 0.3, 0.6, randf_range(0.16, 0.24), false, 2.4)
+	var a3 := hero_yaw + randf_range(-half, half) * 0.7
+	_fire_glow(base + Vector3(sin(a3), 0, cos(a3)) * front * randf_range(0.4, 0.9) + Vector3(0, 0.9, 0), randf_range(2.2, 3.2), 0.3, 0.3)
+
+# 爆發：火噴出去，扇形裡的敵人依距離先後著火
+func _flame() -> void:
+	var fwd := Vector3(sin(hero_yaw), 0, cos(hero_yaw))
+	if orb != null and is_instance_valid(orb): (orb as Node).queue_free()
+	orb = null
+	hero_glow.albedo_color.a = 0.8
+	create_tween().tween_property(hero_glow, "albedo_color:a", 0.0, 0.7)
+	hitstop = 0.05
+	shake = 0.45
+	shake_dir = Vector2(fwd.x, fwd.z)
+	zoom = 4.0
+	slow_t = 0.25
+	sfx.play("boom", 0.0, 0.9)
+	sfx.play("whoosh_kick", 0.0, 0.6)
+	for i in 2: _flame_jet()
+	# 一盞會閃爍的火光，照亮地面和附近的敵人（噴火期間亮著，之後暗掉）
+	var lamp := OmniLight3D.new()
+	lamp.light_color = Color(1.0, 0.5, 0.15)
+	lamp.omni_range = (val.fl_len as float) + 3.0
+	lamp.omni_attenuation = 1.4
+	lamp.shadow_enabled = false
+	lamp.position = hero.position + fwd * (val.fl_len as float) * 0.4 + Vector3(0, 1.4, 0)
+	fx_root.add_child(lamp)
+	var tl := create_tween()
+	for k in 9: tl.tween_property(lamp, "light_energy", randf_range(2.2, 3.6), 0.05)
+	tl.tween_property(lamp, "light_energy", 0.0, 0.35)
+	tl.tween_callback(lamp.queue_free)
+	# 掌前的火光
+	var f := _fx_shader_piece(fx_quad, "fx_glow", FLAME_COL)
+	var fl: MeshInstance3D = f[0]
+	var flm: ShaderMaterial = f[1]
+	fl.global_position = _fist(true)
+	fl.scale = Vector3.ONE * 1.0
+	var tf := create_tween()
+	tf.set_parallel(true)
+	tf.tween_property(fl, "scale", Vector3.ONE * 4.0, 0.22).set_ease(Tween.EASE_OUT)
+	tf.tween_method(func(v: float): flm.set_shader_parameter("alpha", v), 1.0, 0.0, 0.3)
+	tf.chain().tween_callback(fl.queue_free)
+	var half := deg_to_rad(val.fl_ang as float) * 0.5
+	var l: float = val.fl_len
+	for e in enemies:
+		if e.dead: continue
+		var off: Vector3 = (e.pos as Vector3) - hero.position
+		off.y = 0
+		var d := off.length()
+		if d > l + 0.3 * (e.mul as float): continue
+		if d > 0.3 and absf(angle_difference(hero_yaw, atan2(off.x, off.z))) > half: continue
+		get_tree().create_timer(d / FLAME_SPEED).timeout.connect(_ignite.bind(e))
+
+# 被火掃到：當下受一點傷，然後著火
+func _ignite(e: Dictionary) -> void:
+	if e.dead or not is_instance_valid(e.node): return
+	if burn_mat == null: burn_mat = _add_mat(Color(1.0, 0.32, 0.04, 0.3))
+	last_hits += 1
+	e.burn = val.fl_burn
+	e.burn_tick = FLAME_TICK
+	e.burn_fx = 0.0
+	var dir: Vector3 = (e.pos as Vector3) - hero.position
+	dir.y = 0
+	dir = dir.normalized() if dir.length() > 0.05 else Vector3(sin(hero_yaw), 0, cos(hero_yaw))
+	var at: Vector3 = (e.pos as Vector3) + Vector3(0, 1.2 * (e.mul as float), 0)
+	_hit_fx(at, dir, 0.6, Color(1.0, 0.6, 0.2))
+	_fire_glow(at, 2.2, 0.3, 0.6)
+	for i in 3: _flame_puff(at + Vector3(randf_range(-0.3, 0.3), randf_range(-0.5, 0.3), randf_range(-0.3, 0.3)), Vector3(randf_range(-0.3, 0.3), 1.6, randf_range(-0.3, 0.3)), 0.5, 1.0, 0.45, false, 2.0)
+	sfx.play("hit", -7.0, 0.8)
+	_burn_damage(e, BASE_DMG * FLAME_HIT, dir)
+
+# 火造成的傷害（當下那一下和之後每一跳都走這裡）；回傳有沒有燒死
+func _burn_damage(e: Dictionary, base: float, dir: Vector3) -> bool:
+	var dmg: float = _amp(e, base)
+	e.hp = (e.hp as float) - dmg
+	e.flash = 0.06
+	_number((e.pos as Vector3) + Vector3(randf_range(-0.2, 0.2), 2.0 * (e.mul as float), 0), dmg)
+	if e.hp > 0.0: return false
+	e.dead = true
+	e.life = 2.8
+	e.burn = 0.0
+	last_kills += 1
+	for m in e.meshes: (m as MeshInstance3D).material_overlay = null
+	(e.fix as BodyFix).foot_ik = false
+	(e.node as Node3D).set_meta("down", true)
+	(e.node as Node3D).rotation.y = atan2(-dir.x, -dir.z)
+	var ea: AnimationPlayer = e.anim
+	ea.speed_scale = 1.0
+	ea.play("fall", 0.08, EnemyRig.FALL_SPEED)
+	ea.seek(EnemyRig.FALL_ENTER / 30.0, true)
+	e.push = {"t": 0.0, "from": e.pos, "to": (e.pos as Vector3) + dir * 0.9}
+	# 燒完冒一縷煙
+	for i in 3: _flame_puff((e.pos as Vector3) + Vector3(0, 0.8, 0), Vector3(randf_range(-0.3, 0.3), 1.2, randf_range(-0.3, 0.3)), 0.8, 1.7, 0.9, true, 1.3)
+	return true
+
+# 著火中的敵人每格更新：身上冒火、時間到扣一次血。回傳 true 表示燒死了
+func _burn_update(e: Dictionary, dt: float) -> bool:
+	e.burn -= dt
+	e.burn_fx -= dt
+	var m: float = e.mul
+	if e.burn_fx <= 0.0:
+		e.burn_fx = 0.05
+		var p: Vector3 = (e.pos as Vector3) + Vector3(randf_range(-0.3, 0.3), randf_range(0.5, 1.7), randf_range(-0.3, 0.3)) * m
+		_flame_puff(p, Vector3(randf_range(-0.15, 0.15), randf_range(0.9, 1.6), randf_range(-0.15, 0.15)), 0.55 * m, 0.95 * m, randf_range(0.34, 0.5), false, 1.7)
+		if randf() < 0.25: _fire_glow(p + Vector3(0, 0.3, 0), 1.6 * m, 0.3, 0.3)
+	e.burn_tick -= dt
+	if e.burn_tick <= 0.0:
+		e.burn_tick += FLAME_TICK
+		var dir: Vector3 = (e.pos as Vector3) - hero.position
+		dir.y = 0
+		dir = dir.normalized() if dir.length() > 0.05 else Vector3.FORWARD
+		if _burn_damage(e, BASE_DMG * FLAME_TICK_DMG, dir): return true
+	if e.burn <= 0.0:
+		e.burn = 0.0
+		for i in 2: _flame_puff((e.pos as Vector3) + Vector3(0, 1.4 * m, 0), Vector3(randf_range(-0.2, 0.2), 1.0, randf_range(-0.2, 0.2)), 0.6, 1.3, 0.8, true, 1.3)
+	return false
+
+# ================= 技能：金鐘罩（護體、反震） =================
+# 第一個防禦型技能：主角運氣，身上罩一口金色的鐘，期間不受傷；敵人的拳頭打在罩子上會被反震——受傷、踉蹌、被震退。
+# 罩子開著的時候主角照樣可以放別的技能。測試場的敵人平常不出拳，按「走動」之後走到面前的敵人才會出拳。
+# 動作借用上勾拳前段的下蹲（第 5～9.5 格）當「氣沉丹田」，罩子在蹲到最低時撐開。
+const GUARD_COL := Color(1.0, 0.8, 0.25)
+const GUARD_CHARGE := 0.35
+var shield_t := 0.0
+var shield: MeshInstance3D = null
+var shield_mat: ShaderMaterial = null
+var bell_mesh: ArrayMesh = null
+var blocked := 0               # 罩子擋下幾拳
+var hurts := 0                 # 沒開罩子時主角被打中幾拳
+
+# 鐘的形狀：下面寬、往上收、頂端圓（車削出來的，法線平滑，才有邊緣亮、正面透的球殼感）
+func _bell_mesh() -> ArrayMesh:
+	if bell_mesh != null: return bell_mesh
+	var prof := [[1.3, 0.0], [1.22, 0.12], [1.12, 0.5], [1.05, 1.1], [0.98, 1.7], [0.8, 2.2], [0.5, 2.52], [0.2, 2.66], [0.0, 2.7]]     # [半徑, 高度]
+	var seg := 36
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for j in prof.size():
+		for k in seg + 1:
+			var a := TAU * k / seg
+			st.set_uv(Vector2(float(k) / seg, float(j) / (prof.size() - 1)))
+			st.add_vertex(Vector3(cos(a) * prof[j][0], prof[j][1], sin(a) * prof[j][0]))
+	for j in prof.size() - 1:
+		for k in seg:
+			var i0 := j * (seg + 1) + k
+			var i1 := i0 + 1
+			var i2 := i0 + seg + 1
+			var i3 := i2 + 1
+			for idx in [i0, i2, i1, i1, i2, i3]: st.add_index(idx)
+	st.generate_normals()
+	bell_mesh = st.commit()
+	return bell_mesh
+
+func _cast_guard() -> void:
+	_show_skill("guard")
+	if cast != null: return
+	cast = {"skill": "guard", "t": 0.0, "done": false, "total": GUARD_CHARGE + 0.45}
+	anim.play("upper", 0.1)
+	anim.seek(5.0 / 30.0, true)
+	anim.speed_scale = (9.5 - 5.0) / 30.0 / GUARD_CHARGE
+	sfx.play("whoosh", -6.0, 0.6)
+	# 蓄力：金光從四周往身上收、身上泛金
+	var at := _chest()
+	for i in 14:
+		var d := Vector3(randf_range(-1, 1), randf_range(-0.2, 0.9), randf_range(-1, 1)).normalized()
+		var start := at + d * randf_range(1.6, 2.6)
+		var stn := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.05, 0.05, 1.0)
+		stn.mesh = bm
+		var m2 := _add_mat(Color(1.0, 0.85, 0.4, 0.0))
+		stn.material_override = m2
+		stn.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		fx_root.add_child(stn)
+		stn.look_at_from_position(start, at, Vector3.UP if absf(d.y) < 0.95 else Vector3.RIGHT)
+		stn.scale = Vector3(1, 1, randf_range(0.4, 0.8))
+		var delay := randf_range(0.0, GUARD_CHARGE * 0.6)
+		var fly := GUARD_CHARGE * 0.38
+		var t2 := create_tween()
+		t2.set_parallel(true)
+		t2.tween_property(stn, "position", at, fly).set_delay(delay).set_ease(Tween.EASE_IN)
+		t2.tween_property(m2, "albedo_color:a", 0.9, fly * 0.4).set_delay(delay)
+		t2.tween_property(stn, "scale", Vector3(1, 1, 0.1), fly).set_delay(delay)
+		t2.chain().tween_callback(stn.queue_free)
+	hero_glow.albedo_color = Color(1.0, 0.8, 0.25, 0.0)
+	create_tween().tween_property(hero_glow, "albedo_color:a", 0.5, GUARD_CHARGE).set_ease(Tween.EASE_IN)
+
+func _guard_cast_update(dt: float, real: float) -> void:
+	cast.t += dt
+	var t: float = cast.t
+	if t < GUARD_CHARGE:
+		anim.speed_scale = (9.5 - 5.0) / 30.0 / GUARD_CHARGE
+		zoom = minf(2.0, zoom + real * 20.0)
+	elif not cast.done:
+		cast.done = true
+		_guard_on()
+		anim.play("idle", 0.3)
+		anim.speed_scale = HeroRig.IDLE_SPEED
+	if t >= (cast.total as float): cast = null
+
+# 爆發：罩子撐開
+func _guard_on() -> void:
+	_fx_meshes()
+	shield_t = val.g_time
+	blocked = 0
+	if shield == null or not is_instance_valid(shield):
+		var f := _fx_shader_piece(_bell_mesh(), "fx_shell", GUARD_COL)
+		shield = f[0]
+		shield_mat = f[1]
+	shield.position = Vector3(hero.position.x, 0, hero.position.z)
+	shield.scale = Vector3.ONE * 0.3
+	shield_mat.set_shader_parameter("alpha", 1.0)
+	create_tween().tween_property(shield, "scale", Vector3.ONE, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	hero_glow.albedo_color = Color(1.0, 0.8, 0.25, 0.8)
+	create_tween().tween_property(hero_glow, "albedo_color:a", 0.22, 0.4)
+	hitstop = 0.05
+	shake = 0.35
+	zoom = 3.5
+	sfx.play("boom", 0.0, 1.35)
+	sfx.play("crit", -3.0, 1.5)
+	# 撐開的瞬間：一團金光、一圈往外擴又淡掉的鐘形光殼
+	var g := _fx_shader_piece(fx_quad, "fx_glow", GUARD_COL)
+	var gl: MeshInstance3D = g[0]
+	var glm: ShaderMaterial = g[1]
+	gl.global_position = _chest()
+	gl.scale = Vector3.ONE * 1.2
+	var tg := create_tween()
+	tg.set_parallel(true)
+	tg.tween_property(gl, "scale", Vector3.ONE * 5.0, 0.24).set_ease(Tween.EASE_OUT)
+	tg.tween_method(func(v: float): glm.set_shader_parameter("alpha", v), 1.0, 0.0, 0.3)
+	tg.chain().tween_callback(gl.queue_free)
+	_guard_ripple(1.0, 1.9, 0.4, 0.8)
+
+# 一圈從罩子往外擴、邊擴邊淡的鐘形光殼（撐開、被打到、消失時都用）
+func _guard_ripple(s0: float, s1: float, life: float, strength: float) -> void:
+	var f := _fx_shader_piece(_bell_mesh(), "fx_shell", GUARD_COL)
+	var mi: MeshInstance3D = f[0]
+	var m: ShaderMaterial = f[1]
+	mi.position = Vector3(hero.position.x, 0, hero.position.z)
+	mi.scale = Vector3.ONE * s0
+	var tw := create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(mi, "scale", Vector3(s1, s0 + (s1 - s0) * 0.5, s1), life).set_ease(Tween.EASE_OUT)
+	tw.tween_method(func(v: float): m.set_shader_parameter("alpha", v), strength, 0.0, life)
+	tw.chain().tween_callback(mi.queue_free)
+
+# 罩子持續期間：慢慢轉、微微脈動；快結束時閃爍；時間到就散掉
+func _guard_update(dt: float) -> void:
+	if shield_t <= 0.0: return
+	shield_t -= dt
+	if shield == null or not is_instance_valid(shield): return
+	shield.rotation.y += dt * 0.8
+	var a := 0.36 + 0.07 * sin(time * 5.0)
+	if shield_t < 0.7: a *= 0.45 + 0.55 * absf(sin(time * 16.0))
+	shield_mat.set_shader_parameter("alpha", a)
+	if shield_t <= 0.0:
+		shield_t = 0.0
+		var old := shield
+		var om := shield_mat
+		shield = null
+		var tw := create_tween()
+		tw.set_parallel(true)
+		tw.tween_property(old, "scale", Vector3.ONE * 1.25, 0.3).set_ease(Tween.EASE_OUT)
+		tw.tween_method(func(v: float): om.set_shader_parameter("alpha", v), a, 0.0, 0.3)
+		tw.chain().tween_callback(old.queue_free)
+		create_tween().tween_property(hero_glow, "albedo_color:a", 0.0, 0.3)
+		sfx.play("whoosh", -8.0, 0.7)
+
+# 敵人的拳頭打到了：有罩子就反震，沒有就是主角挨打
+func _enemy_punch_lands(e: Dictionary) -> void:
+	var dir: Vector3 = (e.pos as Vector3) - hero.position
+	dir.y = 0
+	if dir.length() > 2.2: return
+	dir = dir.normalized() if dir.length() > 0.05 else Vector3.FORWARD
+	if shield_t <= 0.0:
+		hurts += 1
+		hero_glow.albedo_color = Color(1.0, 0.15, 0.1, 0.6)
+		create_tween().tween_property(hero_glow, "albedo_color:a", 0.0, 0.25)
+		shake = maxf(shake, 0.2)
+		shake_dir = Vector2(-dir.x, -dir.z)
+		sfx.play("hurt", -2.0)
+		return
+	blocked += 1
+	# 拳頭碰到罩子的那一點：金光、火星，整口鐘震出一圈漣漪
+	var at := Vector3(hero.position.x, 1.3, hero.position.z) + dir * 1.05
+	_hit_fx(at, dir, 1.0, Color(1.0, 0.85, 0.35))
+	var g := _fx_shader_piece(fx_quad, "fx_glow", GUARD_COL)
+	var gl: MeshInstance3D = g[0]
+	var glm: ShaderMaterial = g[1]
+	gl.global_position = at
+	gl.scale = Vector3.ONE * 0.8
+	var tg := create_tween()
+	tg.set_parallel(true)
+	tg.tween_property(gl, "scale", Vector3.ONE * 2.6, 0.18).set_ease(Tween.EASE_OUT)
+	tg.tween_method(func(v: float): glm.set_shader_parameter("alpha", v), 1.0, 0.0, 0.24)
+	tg.chain().tween_callback(gl.queue_free)
+	_guard_ripple(1.0, 1.35, 0.3, 0.7)
+	shake = maxf(shake, 0.26)
+	shake_dir = Vector2(dir.x, dir.z)
+	sfx.play("crit", -2.0, 1.7)
+	sfx.play("heavy", -5.0, 1.3)
+	_strike(e, dir, BASE_DMG * (val.g_ref as float))
+	e.stun = maxf(e.stun, 0.7)
+	if not e.dead and (val.g_knock as float) > 0.0:
+		e.push = {"t": 0.0, "from": e.pos, "to": (e.pos as Vector3) + dir * (val.g_knock as float)}
+
+# ================= 技能：分身（殘影助拳） =================
+# 主角分出幾個半透明的殘影站在身旁，持續幾秒，跟真身一樣各自衝向離自己最近的敵人去打（打擊感、噴血照常，傷害是一拳的幾成）。
+# 第一個「召喚」型：自己不多出一招，而是多了幾個幫手——主角不走位，分身等於把打得到的範圍往兩旁撐開。
+# 殘影就是另外建的主角模型，全身換成半透明的單色材質（`fx_ghost`）；第一次施放時才建，之後藏起來重複用。
+const CLONE_COL := Color(0.62, 0.42, 1.0)
+const CLONE_CHARGE := 0.3
+const CLONE_DIST := 1.5            # 分身站在離主角多遠
+const CLONE_RING := 3.5            # 分身跟主角一樣只在攻擊圈裡活動（跟遊戲的黃圈同半徑）
+const CLONE_MOVES := ["jab", "cross", "hook", "jab", "upper"]
+var clones: Array = []
+var clone_t := 0.0
+var clone_mat: ShaderMaterial = null
+
+func _cast_clone() -> void:
+	_show_skill("clone")
+	if cast != null: return
+	last_hits = 0
+	last_kills = 0
+	cast = {"skill": "clone", "t": 0.0, "done": false, "total": CLONE_CHARGE + 0.4}
+	anim.play("upper", 0.1)
+	anim.seek(5.0 / 30.0, true)
+	anim.speed_scale = (9.5 - 5.0) / 30.0 / CLONE_CHARGE
+	sfx.play("whoosh", -6.0, 0.8)
+	hero_glow.albedo_color = Color(0.62, 0.42, 1.0, 0.0)
+	create_tween().tween_property(hero_glow, "albedo_color:a", 0.6, CLONE_CHARGE).set_ease(Tween.EASE_IN)
+
+func _clone_cast_update(dt: float, real: float) -> void:
+	cast.t += dt
+	if (cast.t as float) < CLONE_CHARGE:
+		anim.speed_scale = (9.5 - 5.0) / 30.0 / CLONE_CHARGE
+		zoom = minf(2.0, zoom + real * 20.0)
+	elif not cast.done:
+		cast.done = true
+		_clone_on()
+		anim.play("idle", 0.3)
+		anim.speed_scale = HeroRig.IDLE_SPEED
+	if (cast.t as float) >= (cast.total as float): cast = null
+
+# 爆發：殘影從主角身上分出去
+func _clone_on() -> void:
+	_fx_meshes()
+	if clone_mat == null:
+		clone_mat = ShaderMaterial.new()
+		clone_mat.shader = load("res://shaders/fx_ghost.gdshader")
+		clone_mat.set_shader_parameter("color", CLONE_COL)
+	var n := int(val.cl_n)
+	while clones.size() < n:
+		var h := HeroRig.build()
+		var node: Node3D = h.node
+		add_child(node)
+		for m in node.find_children("*", "MeshInstance3D", true, false):
+			(m as MeshInstance3D).material_override = clone_mat
+			(m as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		node.visible = false
+		clones.append({"node": node, "anim": h.anim, "act": null, "i": clones.size(), "home": Vector3.ZERO, "pos": Vector3.ZERO, "yaw": 0.0, "on": false})
+	clone_t = val.cl_time
+	clone_mat.set_shader_parameter("alpha", 1.0)
+	var base := Vector3(hero.position.x, 0, hero.position.z)
+	for i in clones.size():
+		var c: Dictionary = clones[i]
+		var node: Node3D = c.node
+		c.on = i < n
+		node.visible = c.on
+		if not c.on: continue
+		# 兩個＝左右各一；其他數量就平均圍在身旁
+		var a := hero_yaw + PI * 0.5 + TAU * i / float(n)
+		c.home = base + Vector3(sin(a), 0, cos(a)) * CLONE_DIST
+		c.pos = c.home
+		c.yaw = hero_yaw
+		c.act = null
+		node.position = base
+		node.rotation.y = hero_yaw
+		(c.anim as AnimationPlayer).play("idle")
+		(c.anim as AnimationPlayer).speed_scale = HeroRig.IDLE_SPEED
+		create_tween().tween_property(node, "position", c.home, 0.2).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+		# 分出去的路上留下一個個角色的殘影（使用者要求：啟動跟收回的特效用角色的殘影表現）
+		for k in 4: get_tree().create_timer(0.02 + k * 0.045).timeout.connect(_afterimage.bind(node, 0.75 - k * 0.1, 0.34))
+	_afterimage(hero, 0.8, 0.45)
+	hero_glow.albedo_color.a = 0.85
+	create_tween().tween_property(hero_glow, "albedo_color:a", 0.0, 0.45)
+	hitstop = 0.04
+	shake = 0.3
+	zoom = 3.5
+	sfx.play("boom", -2.0, 1.5)
+	sfx.play("whoosh_kick", -2.0, 1.3)
+
+# 角色的殘影：把某個角色「當下的姿勢」定格成一個半透明的影子留在原地，很快淡掉。
+# 做法是把蒙皮後的網格烘成靜態網格（`bake_mesh_from_current_skeleton_pose`），所以姿勢跟那一瞬間一模一樣
+func _afterimage(src: Node3D, a0 := 0.7, life := 0.34, col := CLONE_COL) -> void:
+	if not is_instance_valid(src) or not src.visible: return
+	var m := ShaderMaterial.new()
+	m.shader = load("res://shaders/fx_ghost.gdshader")
+	m.set_shader_parameter("color", col)
+	m.set_shader_parameter("alpha", a0)
+	var holder := Node3D.new()
+	fx_root.add_child(holder)
+	for mi in src.find_children("*", "MeshInstance3D", true, false):
+		var baked: ArrayMesh = (mi as MeshInstance3D).bake_mesh_from_current_skeleton_pose()
+		if baked == null: continue
+		var g := MeshInstance3D.new()
+		g.mesh = baked
+		g.material_override = m
+		g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		holder.add_child(g)
+		g.global_transform = (mi as MeshInstance3D).global_transform
+	var tw := create_tween()
+	tw.tween_method(func(v: float): m.set_shader_parameter("alpha", v), a0, 0.0, life)
+	tw.tween_callback(holder.queue_free)
+
+func _clone_update(dt: float) -> void:
+	if clone_t <= 0.0: return
+	clone_t -= dt
+	# 快結束時閃爍
+	if clone_t < 0.6 and clone_t > 0.0: clone_mat.set_shader_parameter("alpha", 0.4 + 0.6 * absf(sin(time * 16.0)))
+	for c in clones:
+		if not c.on: continue
+		var node: Node3D = c.node
+		var ca: AnimationPlayer = c.anim
+		if clone_t <= 0.0:
+			# 時間到：殘影收回主角身上、淡掉
+			c.on = false
+			c.act = null
+			for k in 4: get_tree().create_timer(k * 0.045).timeout.connect(_afterimage.bind(node, 0.75 - k * 0.1, 0.34))
+			var tw := create_tween()
+			tw.tween_property(node, "position", Vector3(hero.position.x, 0, hero.position.z), 0.18).set_ease(Tween.EASE_IN)
+			tw.tween_callback(func(): node.visible = false)
+			continue
+		var base := Vector3(hero.position.x, 0, hero.position.z)
+		if c.act == null:
+			# 跟真身一樣：找離自己最近的敵人（只看攻擊圈裡的），別的分身已經在打的先跳過，沒別人可打才一起打
+			var tg = null
+			var best := 1e9
+			var busy = null
+			var busy_d := 1e9
+			for e in enemies:
+				if e.dead: continue
+				if (e.pos as Vector3).distance_to(base) > CLONE_RING + 0.3: continue
+				var d: float = (e.pos as Vector3).distance_to(c.pos)
+				var taken := false
+				for o in clones:
+					if o != c and o.on and o.act != null and o.act.target == e: taken = true
+				if taken:
+					if d < busy_d:
+						busy_d = d
+						busy = e
+				elif d < best:
+					best = d
+					tg = e
+			if tg == null: tg = busy
+			if tg == null:
+				if ca.current_animation != "idle":
+					ca.play("idle", 0.2)
+					ca.speed_scale = HeroRig.IDLE_SPEED
+				continue
+			var move: String = CLONE_MOVES[int(c.i) % CLONE_MOVES.size()]
+			var tm := HeroRig.move_time(move)
+			c.act = {"move": move, "t": 0.0, "hit_at": tm[0], "total": tm[1], "done": false, "target": tg}
+			ca.play(move, 0.06)
+			ca.seek(HeroRig.MOVES[move][4] / 30.0, true)
+			ca.speed_scale = HeroRig.WIND_SPEED
+		if c.act != null:
+			var act: Dictionary = c.act
+			var e = act.target
+			# 蓄力期間衝到目標面前（跟遊戲裡主角的衝刺一樣，不出攻擊圈）
+			if not act.done and e != null and is_instance_valid(e.node):
+				var to: Vector3 = (e.pos as Vector3) - (c.pos as Vector3)
+				to.y = 0
+				var d := maxf(0.001, to.length())
+				c.yaw = atan2(to.x, to.z)
+				node.rotation.y = c.yaw
+				var goal: Vector3 = (e.pos as Vector3) - to / d * (0.5 * (e.mul as float) + 0.42 + 0.15)
+				var off := goal - base
+				off.y = 0
+				var lim := CLONE_RING - 0.35 - 0.15
+				if off.length() > lim: goal = base + off * (lim / off.length())
+				var left := maxf(dt, (act.hit_at as float) - (act.t as float))
+				var mv: Vector3 = goal - (c.pos as Vector3)
+				mv.y = 0
+				c.pos = (c.pos as Vector3) + mv * minf(1.0, dt / left)
+				node.position = c.pos
+			act.t += dt
+			if not act.done and (act.t as float) >= (act.hit_at as float):
+				act.done = true
+				ca.speed_scale = HeroRig.RECOVER_SPEED
+				if e != null and not e.dead and is_instance_valid(e.node):
+					var dir: Vector3 = (e.pos as Vector3) - (c.pos as Vector3)
+					dir.y = 0
+					if dir.length() <= 2.4:
+						dir = dir.normalized() if dir.length() > 0.05 else Vector3.FORWARD
+						last_hits += 1
+						var dmg: float = BASE_DMG * (val.cl_dmg as float)
+						if dmg >= BASE_DMG:
+							_hit_fx((e.pos as Vector3) + Vector3(0, 1.25, 0), dir, 1.1, CLONE_COL)
+							sfx.play("hit", -3.0)
+						_strike(e, dir, dmg, CLONE_COL)
+						shake_dir = Vector2(dir.x, dir.z)
+			if (act.t as float) >= (act.total as float):
+				c.act = null
+				c.i = int(c.i) + 1
+	if clone_t <= 0.0:
+		clone_t = 0.0
+		sfx.play("whoosh", -8.0, 1.2)
+
+# ================= 技能：天降掌（從天而降的巨掌） =================
+# 使用者指定：從天而降的手掌。主角舉掌向天，一隻半透明的金色巨掌在敵人最密的地方上空成形，拍下來——
+# 範圍內的敵人受重傷、被壓扁一下、往外擊飛。是目前傷害最高、範圍最集中的大招，也是唯一能打到遠處一群的招。
+# 巨掌是一張平面的手掌圖，手指朝主角面對的方向。
+# 動作借用上勾拳往上衝的那段（第 9.5→14.5 格）當「舉掌向天」，舉著停到巨掌拍下去才收。
+const PALM_COL := Color(1.0, 0.82, 0.3)
+const PALM_CAST := 6.5             # 主角多遠以內的敵人群可以當落點
+const PALM_FORM := 0.5             # 巨掌在天上成形的時間
+const PALM_FALL := 0.2             # 拍下來花的時間
+const PALM_SKY := 9.0              # 成形的高度
+const PALM_STAY := 0.22            # 拍到底壓著多久才散掉
+
+# 巨掌是一張平面的手掌圖（使用者選的：立體拼出來的手試過兩版都說醜，最後說「用平面的圖就好」）。
+# 圖由 tools/palm_texture.py 產生（assets/fx/palm.png：手指朝上的手掌剪影，有輪廓亮邊、指節與掌紋），
+# 貼在一片水平的面上，手指朝主角面對的方向。回傳的節點：+Z 是指尖的方向。
+func _palm_node(mat: ShaderMaterial) -> Node3D:
+	var root := Node3D.new()
+	var mi := MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2(2.5, 2.5)
+	mi.mesh = q
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# 面朝上；圖的上方（指尖）對到 +Z
+	mi.rotation = Vector3(-PI * 0.5, PI, 0)
+	root.add_child(mi)
+	return root
+
+func _cast_palm() -> void:
+	_show_skill("palm")
+	if cast != null: return
+	last_hits = 0
+	last_kills = 0
+	var r: float = val.pm_r
+	var base := Vector3(hero.position.x, 0, hero.position.z)
+	# 落點：敵人最密的地方（以某個敵人為中心、範圍內人數最多的；一樣多就挑近的）
+	var spot := base + Vector3(sin(hero_yaw), 0, cos(hero_yaw)) * 2.5
+	var best_n := 0
+	var best_d := 1e9
+	for e in enemies:
+		if e.dead: continue
+		var d0: float = (e.pos as Vector3).distance_to(base)
+		if d0 > PALM_CAST: continue
+		var n := 0
+		for o in enemies:
+			if not o.dead and (o.pos as Vector3).distance_to(e.pos) <= r: n += 1
+		if n > best_n or (n == best_n and d0 < best_d):
+			best_n = n
+			best_d = d0
+			spot = Vector3((e.pos as Vector3).x, 0, (e.pos as Vector3).z)
+	var to := spot - base
+	if to.length() > 0.2: hero_yaw = atan2(to.x, to.z)
+	hero.rotation.y = hero_yaw
+	cast = {"skill": "palm", "t": 0.0, "done": false, "spot": spot, "total": PALM_FORM + PALM_FALL + 0.9}
+	anim.play("upper", 0.08)
+	anim.seek(9.5 / 30.0, true)
+	anim.speed_scale = (14.5 - 9.5) / 30.0 / 0.22
+	sfx.play("whoosh", -5.0, 0.6)
+	hero_glow.albedo_color = Color(1.0, 0.82, 0.3, 0.0)
+	create_tween().tween_property(hero_glow, "albedo_color:a", 0.55, PALM_FORM).set_ease(Tween.EASE_IN)
+	_fx_meshes()
+	# 巨掌在天上成形：從淡到實、從小到大，然後拍下來
+	var mat := ShaderMaterial.new()
+	mat.shader = load("res://shaders/fx_palm.gdshader")
+	mat.set_shader_parameter("tex", load("res://assets/fx/palm.png"))
+	mat.set_shader_parameter("color", PALM_COL)
+	mat.set_shader_parameter("alpha", 0.0)
+	var palm := _palm_node(mat)
+	fx_root.add_child(palm)
+	palm.position = spot + Vector3(0, PALM_SKY, 0)
+	palm.rotation = Vector3(-0.3, hero_yaw, 0)           # 成形時指尖微微上翹，拍下去才放平
+	palm.scale = Vector3.ONE * r * 0.75
+	cast["palm"] = palm
+	cast["mat"] = mat
+	var tw := create_tween()
+	tw.set_parallel(true)
+	tw.tween_method(func(v: float): mat.set_shader_parameter("alpha", v), 0.0, 1.0, PALM_FORM)
+	tw.tween_property(palm, "scale", Vector3.ONE * r * 1.12, PALM_FORM).set_ease(Tween.EASE_OUT)
+	tw.chain().tween_property(palm, "position:y", 0.55, PALM_FALL).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+	tw.parallel().tween_property(palm, "rotation:x", 0.0, PALM_FALL)
+	# 巨掌的影子：成形時淡淡一片，越接近地面越深（也是告訴玩家會拍在哪裡）
+	var sh := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 1.0
+	cm.bottom_radius = 1.0
+	cm.height = 0.02
+	cm.radial_segments = 40
+	sh.mesh = cm
+	var sm := StandardMaterial3D.new()
+	sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	sm.albedo_color = Color(0, 0, 0, 0.0)
+	sh.material_override = sm
+	sh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	sh.position = spot + Vector3(0, 0.03, 0)
+	sh.scale = Vector3(r * 0.9, 1, r * 0.9)
+	fx_root.add_child(sh)
+	var ts := create_tween()
+	ts.tween_property(sm, "albedo_color:a", 0.16, PALM_FORM)
+	ts.tween_property(sm, "albedo_color:a", 0.42, PALM_FALL)
+	ts.tween_property(sm, "albedo_color:a", 0.0, 0.3)
+	ts.tween_callback(sh.queue_free)
+	# 天上聚光
+	var g := _fx_shader_piece(fx_quad, "fx_glow", PALM_COL)
+	var gl: MeshInstance3D = g[0]
+	var glm: ShaderMaterial = g[1]
+	gl.position = spot + Vector3(0, PALM_SKY, 0)
+	gl.scale = Vector3.ONE * r * 1.2
+	var tg := create_tween()
+	tg.set_parallel(true)
+	tg.tween_property(gl, "scale", Vector3.ONE * r * 3.2, PALM_FORM)
+	tg.tween_method(func(v: float): glm.set_shader_parameter("alpha", v), 0.0, 0.55, PALM_FORM)
+	tg.chain().tween_method(func(v: float): glm.set_shader_parameter("alpha", v), 0.55, 0.0, 0.25)
+	tg.chain().tween_callback(gl.queue_free)
+
+func _palm_update(dt: float, real: float) -> void:
+	cast.t += dt
+	var t: float = cast.t
+	var hit_t := PALM_FORM + PALM_FALL
+	if t < 0.22: anim.speed_scale = (14.5 - 9.5) / 30.0 / 0.22
+	elif t < hit_t + 0.2: anim.speed_scale = 0.02          # 舉著掌，等巨掌拍下去
+	else: anim.speed_scale = HeroRig.RECOVER_SPEED
+	if t < hit_t: zoom = minf(2.2, zoom + real * 16.0)
+	if not cast.done and t >= hit_t:
+		cast.done = true
+		_palm_hit()
+	if t >= (cast.total as float):
+		cast = null
+		anim.play("idle", 0.25)
+		anim.speed_scale = HeroRig.IDLE_SPEED
+
+# 拍到地上
+func _palm_hit() -> void:
+	var spot: Vector3 = cast.spot
+	var r: float = val.pm_r
+	var palm: Node3D = cast.palm
+	var mat: ShaderMaterial = cast.mat
+	create_tween().tween_property(hero_glow, "albedo_color:a", 0.0, 0.5)
+	hitstop = 0.14
+	shake = 0.85
+	shake_dir = Vector2(0.3, 1.0).normalized()
+	zoom = 6.0
+	slow_t = 0.4
+	sfx.play("boom", 3.0, 0.7)
+	sfx.play("boom", 0.0, 1.0)
+	sfx.play("crit", 0.0, 0.8)
+	# 巨掌壓著一下，然後往上散掉
+	var tp := create_tween()
+	tp.tween_interval(PALM_STAY)
+	tp.tween_method(func(v: float): mat.set_shader_parameter("alpha", v), 1.0, 0.0, 0.35)
+	tp.parallel().tween_property(palm, "position:y", 1.6, 0.35).set_ease(Tween.EASE_OUT)
+	tp.parallel().tween_property(palm, "scale", palm.scale * 1.12, 0.35)
+	tp.tween_callback(palm.queue_free)
+	# 落點的金光
+	var g := _fx_shader_piece(fx_quad, "fx_glow", PALM_COL)
+	var gl: MeshInstance3D = g[0]
+	var glm: ShaderMaterial = g[1]
+	gl.position = spot + Vector3(0, 0.8, 0)
+	gl.scale = Vector3.ONE * r * 1.6
+	var tg := create_tween()
+	tg.set_parallel(true)
+	tg.tween_property(gl, "scale", Vector3.ONE * r * 4.2, 0.26).set_ease(Tween.EASE_OUT)
+	tg.tween_method(func(v: float): glm.set_shader_parameter("alpha", v), 1.0, 0.0, 0.34)
+	tg.chain().tween_callback(gl.queue_free)
+	# 一圈貼著地面往外衝的氣浪（壓扁的球殼，邊擴邊淡）
+	for k in 2:
+		var sm := SphereMesh.new()
+		sm.radius = 1.0
+		sm.height = 2.0
+		sm.radial_segments = 48
+		sm.rings = 16
+		var f := _fx_shader_piece(sm, "fx_shell", PALM_COL)
+		var mi: MeshInstance3D = f[0]
+		var m: ShaderMaterial = f[1]
+		mi.position = spot + Vector3(0, 0.3, 0)
+		mi.scale = Vector3(r * 0.6, 0.5, r * 0.6)
+		var tw := create_tween()
+		tw.set_parallel(true)
+		tw.tween_property(mi, "scale", Vector3(r * 1.7, 0.9, r * 1.7), 0.42).set_delay(k * 0.07).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+		tw.tween_method(func(v: float): m.set_shader_parameter("alpha", v), [1.0, 0.6][k], 0.0, 0.42).set_delay(k * 0.07)
+		tw.chain().tween_callback(mi.queue_free)
+	# 揚起的塵土：一圈往外翻的煙
+	for i in 20:
+		var a := TAU * i / 20.0 + randf_range(-0.12, 0.12)
+		var d := Vector3(cos(a), 0, sin(a))
+		_flame_puff(spot + d * r * randf_range(0.55, 0.95) + Vector3(0, 0.15, 0), d * randf_range(1.6, 3.0) + Vector3(0, randf_range(1.0, 1.9), 0), 0.8, randf_range(1.5, 2.3), randf_range(0.6, 0.95), true, 1.2)
+	# 範圍裡的敵人：受傷、被壓扁一下、往外擊飛
+	for e in enemies:
+		if e.dead: continue
+		var off: Vector3 = (e.pos as Vector3) - spot
+		off.y = 0
+		if off.length() > r + 0.3 * (e.mul as float): continue
+		last_hits += 1
+		var dir := off.normalized() if off.length() > 0.1 else Vector3(sin(hero_yaw), 0, cos(hero_yaw))
+		var dmg: float = BASE_DMG * (val.pm_dmg as float)
+		_hit_fx((e.pos as Vector3) + Vector3(0, 1.2, 0), dir, 1.0, Color(1.0, 0.88, 0.45))
+		_strike(e, dir, dmg, PALM_COL)
+		e.stun = maxf(e.stun, 0.9)
+		var node: Node3D = e.node
+		var s0 := node.scale
+		var tq := create_tween()
+		tq.tween_property(node, "scale", Vector3(s0.x * 1.18, s0.y * 0.55, s0.z * 1.18), 0.05)
+		tq.tween_property(node, "scale", s0, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		if (val.pm_knock as float) > 0.0:
+			var far: float = (val.pm_knock as float) + (1.9 if e.dead else 0.0)
+			e.push = {"t": 0.0, "from": e.pos, "to": (e.pos as Vector3) + dir * far}
+
+# ================= 技能：瞬影千擊（大絕招） =================
+# 使用者要「一招最厲害的」。全場一起收：畫面暗下來、時間停住（敵人全部定格），
+# 主角化成一道道殘影，瞬間出現在範圍內每一個敵人面前各打一擊（這時還不結算），回到原位站定——
+# 停一拍，時間恢復，所有被打過的敵人同時爆開、往外擊飛。
+# 用的都是使用者認可過的表現：角色殘影（分身那招）、定格與慢動作、把敵人打飛。
+# 主角瞬移的站位點一樣不超出攻擊圈；圈外的敵人從圈邊隔空斬過去（一道長的斬擊光）。
+const ULT_COL := Color(0.72, 0.9, 1.0)
+const ULT_CHARGE := 0.45           # 蓄力（畫面變暗、時間停住）
+const ULT_STEP := 0.06             # 每打一個隔多久
+const ULT_HOLD := 0.45             # 打完回到原位後停多久才爆開
+const ULT_RING := 3.0              # 主角瞬移的站位點離中心最遠多少（攻擊圈內）
+var time_stop := false
+var dim: ColorRect = null
+var ult_marks: Array = []
+
+func _dim_rect() -> ColorRect:
+	if dim != null: return dim
+	var layer := CanvasLayer.new()
+	layer.layer = 0                 # 在 3D 畫面上、介面底下
+	add_child(layer)
+	dim = ColorRect.new()
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dim.color = Color(0.02, 0.04, 0.1, 0.0)
+	layer.add_child(dim)
+	return dim
+
+# 一道筆直的斬擊光（兩片交叉的發光片），很快淡掉
+func _slash(a: Vector3, b: Vector3, width: float, life: float, col := ULT_COL) -> void:
+	_fx_meshes()
+	if not fx_sh.has("fx_bolt"): fx_sh["fx_bolt"] = load("res://shaders/fx_bolt.gdshader")
+	var holder := Node3D.new()
+	fx_root.add_child(holder)
+	var mat := ShaderMaterial.new()
+	mat.shader = fx_sh["fx_bolt"]
+	mat.set_shader_parameter("color", col)
+	_bolt_seg(holder, mat, a, b, width)
+	var tw := create_tween()
+	tw.tween_method(func(v: float): mat.set_shader_parameter("alpha", v), 1.0, 0.0, life)
+	tw.tween_callback(holder.queue_free)
+
+func _cast_ult() -> void:
+	_show_skill("ult")
+	if cast != null: return
+	last_hits = 0
+	last_kills = 0
+	var base := Vector3(hero.position.x, 0, hero.position.z)
+	# 目標：範圍內所有活著的敵人，照繞著主角的角度排，瞬移起來才是一圈掃過去而不是亂跳
+	var list: Array = []
+	for e in enemies:
+		if e.dead: continue
+		var off: Vector3 = (e.pos as Vector3) - base
+		if off.length() <= (val.u_r as float): list.append(e)
+	list.sort_custom(func(x, y):
+		var ax := atan2(((x.pos as Vector3) - base).x, ((x.pos as Vector3) - base).z)
+		var ay := atan2(((y.pos as Vector3) - base).x, ((y.pos as Vector3) - base).z)
+		return ax < ay)
+	var n := list.size()
+	cast = {"skill": "ult", "t": 0.0, "done": false, "list": list, "i": 0, "home": base, "yaw": hero_yaw, "back": false, "boom_t": ULT_CHARGE + n * ULT_STEP + ULT_STEP + ULT_HOLD, "total": ULT_CHARGE + n * ULT_STEP + ULT_STEP + ULT_HOLD + 1.0}
+	anim.play("upper", 0.1)
+	anim.seek(5.0 / 30.0, true)
+	anim.speed_scale = (9.5 - 5.0) / 30.0 / ULT_CHARGE
+	sfx.play("whoosh", -4.0, 0.5)
+	hero_glow.albedo_color = Color(0.72, 0.9, 1.0, 0.0)
+	create_tween().tween_property(hero_glow, "albedo_color:a", 0.7, ULT_CHARGE).set_ease(Tween.EASE_IN)
+	# 畫面暗下來、時間停住
+	create_tween().tween_property(_dim_rect(), "color:a", 0.5, ULT_CHARGE)
+	time_stop = true
+	for e in enemies:
+		if not e.dead: (e.anim as AnimationPlayer).speed_scale = 0.0
+
+func _ult_update(dt: float, real: float) -> void:
+	cast.t += dt
+	var t: float = cast.t
+	var list: Array = cast.list
+	var base: Vector3 = cast.home
+	if t < ULT_CHARGE:
+		anim.speed_scale = (9.5 - 5.0) / 30.0 / ULT_CHARGE
+		zoom = minf(2.0, zoom + real * 12.0)
+		return
+	# 瞬移連擊：時間到就閃到下一個敵人面前
+	while (cast.i as int) < list.size() and t >= ULT_CHARGE + (cast.i as int) * ULT_STEP:
+		var k: int = cast.i
+		var e: Dictionary = list[k]
+		cast.i = k + 1
+		if not is_instance_valid(e.node) or e.dead: continue
+		_afterimage(hero, 0.8, 0.55, ULT_COL)                # 原地留下殘影
+		var off: Vector3 = (e.pos as Vector3) - base
+		off.y = 0
+		var d := maxf(0.001, off.length())
+		var dir := off / d
+		var stand := base + dir * minf(maxf(0.0, d - (0.5 * (e.mul as float) + 0.57)), ULT_RING)
+		hero.position = stand
+		hero_yaw = atan2(dir.x, dir.z)
+		hero.rotation.y = hero_yaw
+		var move: String = ["jab", "cross", "hook", "upper"][k % 4]
+		anim.play(move, 0.0)
+		anim.seek(HeroRig.MOVES[move][1] / 30.0, true)
+		anim.speed_scale = 0.02
+		# 一道斬擊光劃過目標（站位點到不了的就從圈邊隔空斬過去）
+		var mid: Vector3 = (e.pos as Vector3) + Vector3(0, 1.2 * (e.mul as float), 0)
+		var side := dir.cross(Vector3.UP).normalized() * (1.0 if k % 2 == 0 else -1.0)
+		_slash(stand + Vector3(0, 1.2, 0) - side * 0.6, mid + dir * 0.9 + side * 0.7, 0.42, 0.3)
+		# 記號：身上一點光，等爆開
+		var g := _fx_shader_piece(fx_quad, "fx_glow", ULT_COL)
+		var gl: MeshInstance3D = g[0]
+		(g[1] as ShaderMaterial).set_shader_parameter("alpha", 0.9)
+		gl.position = mid
+		gl.scale = Vector3.ONE * 0.9
+		create_tween().tween_property(gl, "scale", Vector3.ONE * 0.45, 0.2)
+		ult_marks.append([e, gl, dir])
+		shake = maxf(shake, 0.14)
+		shake_dir = Vector2(dir.x, dir.z)
+		sfx.play("whoosh", -7.0, 1.2 + minf(1.0, k * 0.04))
+		sfx.play("hit", -9.0, 1.6)
+	# 打完：回到原位站定
+	if not cast.back and (cast.i as int) >= list.size() and t >= ULT_CHARGE + list.size() * ULT_STEP + ULT_STEP:
+		cast.back = true
+		_afterimage(hero, 0.8, 0.55, ULT_COL)
+		hero.position = base
+		hero_yaw = cast.yaw
+		hero.rotation.y = hero_yaw
+		anim.play("idle", 0.0)
+		anim.speed_scale = 0.3
+		sfx.play("whoosh_kick", -4.0, 0.6)
+	if not cast.done and t >= (cast.boom_t as float):
+		cast.done = true
+		_ult_boom()
+	if t >= (cast.total as float):
+		cast = null
+		anim.play("idle", 0.25)
+		anim.speed_scale = HeroRig.IDLE_SPEED
+
+# 時間恢復：所有被打過的同時爆開
+func _ult_boom() -> void:
+	var base: Vector3 = cast.home
+	time_stop = false
+	# 暗幕瞬間變成一片白光再退掉
+	var dr := _dim_rect()
+	dr.color = Color(0.85, 0.95, 1.0, 0.55)
+	var td := create_tween()
+	td.tween_property(dr, "color:a", 0.0, 0.35)
+	td.tween_callback(func(): dr.color = Color(0.02, 0.04, 0.1, 0.0))
+	create_tween().tween_property(hero_glow, "albedo_color:a", 0.0, 0.6)
+	anim.speed_scale = HeroRig.IDLE_SPEED
+	hitstop = 0.16
+	shake = 1.0
+	shake_dir = Vector2(0.4, 1.0).normalized()
+	zoom = 6.5
+	slow_t = 0.55
+	sfx.play("boom", 4.0, 0.7)
+	sfx.play("boom", 1.0, 1.1)
+	sfx.play("crit", 1.0, 0.9)
+	# 一圈從主角往外衝的氣浪
+	for k in 2:
+		var sm := SphereMesh.new()
+		sm.radius = 1.0
+		sm.height = 2.0
+		sm.radial_segments = 48
+		sm.rings = 16
+		var f := _fx_shader_piece(sm, "fx_shell", ULT_COL)
+		var mi: MeshInstance3D = f[0]
+		var m: ShaderMaterial = f[1]
+		mi.position = base + Vector3(0, 0.6, 0)
+		mi.scale = Vector3(0.8, 0.6, 0.8)
+		var r: float = val.u_r
+		var tw := create_tween()
+		tw.set_parallel(true)
+		tw.tween_property(mi, "scale", Vector3(r * 1.2, 1.2, r * 1.2), 0.5).set_delay(k * 0.08).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+		tw.tween_method(func(v: float): m.set_shader_parameter("alpha", v), [1.0, 0.6][k], 0.0, 0.5).set_delay(k * 0.08)
+		tw.chain().tween_callback(mi.queue_free)
+	for it in ult_marks:
+		var e: Dictionary = it[0]
+		var gl: MeshInstance3D = it[1]
+		var dir: Vector3 = it[2]
+		if is_instance_valid(gl): gl.queue_free()
+		if e.dead or not is_instance_valid(e.node): continue
+		last_hits += 1
+		var at: Vector3 = (e.pos as Vector3) + Vector3(0, 1.25 * (e.mul as float), 0)
+		_hit_fx(at, dir, 1.6, Color(0.8, 0.93, 1.0))
+		var g := _fx_shader_piece(fx_quad, "fx_glow", ULT_COL)
+		var fl: MeshInstance3D = g[0]
+		var flm: ShaderMaterial = g[1]
+		fl.position = at
+		fl.scale = Vector3.ONE * 1.0
+		var tf := create_tween()
+		tf.set_parallel(true)
+		tf.tween_property(fl, "scale", Vector3.ONE * 3.6, 0.22).set_ease(Tween.EASE_OUT)
+		tf.tween_method(func(v: float): flm.set_shader_parameter("alpha", v), 1.0, 0.0, 0.3)
+		tf.chain().tween_callback(fl.queue_free)
+		_strike(e, dir, BASE_DMG * (val.u_dmg as float), ULT_COL)
+		e.stun = maxf(e.stun, 1.0)
+		if (val.u_knock as float) > 0.0:
+			e.push = {"t": 0.0, "from": e.pos, "to": (e.pos as Vector3) + dir * ((val.u_knock as float) + (1.9 if e.dead else 0.0))}
+	ult_marks.clear()
 
 func _bowled(e: Dictionary, away: Vector3) -> void:
 	if e.dead or not is_instance_valid(e.node): return
@@ -1451,6 +2554,16 @@ func _process(delta: float) -> void:
 		_roar_update(dt, real)
 	elif cast != null and cast.skill == "chain":
 		_chain_update(dt, real)
+	elif cast != null and cast.skill == "flame":
+		_flame_update(dt, real)
+	elif cast != null and cast.skill == "guard":
+		_guard_cast_update(dt, real)
+	elif cast != null and cast.skill == "clone":
+		_clone_cast_update(dt, real)
+	elif cast != null and cast.skill == "palm":
+		_palm_update(dt, real)
+	elif cast != null and cast.skill == "ult":
+		_ult_update(dt, real)
 	elif cast != null:
 		cast.t += dt
 		anim.speed_scale = (cast.wind_speed as float) if not cast.done else HeroRig.RECOVER_SPEED
@@ -1474,12 +2587,25 @@ func _process(delta: float) -> void:
 			cast = null
 			anim.play("idle", 0.25)
 			anim.speed_scale = HeroRig.IDLE_SPEED
-	_update_enemies(dt)
+	_guard_update(dt)
+	_clone_update(dt)
+	if not time_stop: _update_enemies(dt)
 	var alive := 0
 	for e in enemies:
 		if not e.dead: alive += 1
 	var txt := ""
-	if skill == "chain":
+	if skill == "ult":
+		txt = "技能測試場　瞬影千擊（大絕招）\n時間停住，主角瞬間打遍 %.1f 公尺內所有敵人，回到原位後一起爆開\n每個 %.1f（一拳的 %.1f 倍）　擊飛 %.1f 公尺" % [val.u_r, BASE_DMG * val.u_dmg, val.u_dmg, val.u_knock]
+	elif skill == "palm":
+		txt = "技能測試場　天降掌\n一隻巨掌從天上拍向敵人最密的地方　範圍 %.1f 公尺　傷害 %.1f（一拳的 %.1f 倍）　擊飛 %.1f 公尺" % [val.pm_r, BASE_DMG * val.pm_dmg, val.pm_dmg, val.pm_knock]
+	elif skill == "clone":
+		txt = "技能測試場　分身\n分出 %d 個殘影　持續 %.1f 秒　各自打最近的敵人、每拳 %.1f（一拳的 %.1f 倍）\n分身剩 %.1f 秒" % [int(val.cl_n), val.cl_time, BASE_DMG * val.cl_dmg, val.cl_dmg, maxf(0.0, clone_t)]
+	elif skill == "guard":
+		txt = "技能測試場　金鐘罩（先按「走動」讓敵人過來出拳）\n持續 %.1f 秒、期間不受傷　反震 %.1f（一拳的 %.1f 倍）　震退 %.1f 公尺\n罩子剩 %.1f 秒　擋下 %d 下　主角被打中 %d 下" % [val.g_time, BASE_DMG * val.g_ref, val.g_ref, val.g_knock, maxf(0.0, shield_t), blocked, hurts]
+	elif skill == "flame":
+		var ticks := int(val.fl_burn / FLAME_TICK)
+		txt = "技能測試場　烈焰掌\n扇形 %d 度　長 %.1f 公尺　當下 %.1f　燒傷 %.1f 秒（每 %.1f 秒扣 %.1f，共 %.1f）" % [int(val.fl_ang), val.fl_len, BASE_DMG * FLAME_HIT, val.fl_burn, FLAME_TICK, BASE_DMG * FLAME_TICK_DMG, BASE_DMG * FLAME_TICK_DMG * ticks]
+	elif skill == "chain":
 		txt = "技能測試場　雷鏈\n最多跳 %d 個　每跳 %.1f 公尺內　第一個 %.1f（一拳的 %.1f 倍）之後每跳少 %d%%　麻痺 %.1f 秒" % [int(val.c_jumps), val.c_dist, BASE_DMG * val.c_dmg, val.c_dmg, int(CHAIN_DECAY * 100.0), CHAIN_STUN]
 	elif skill == "roar":
 		txt = "技能測試場　戰吼\n範圍 %.1f 公尺　冰凍 %.1f 秒　凍住時受到的傷害 %.1f 倍（本身不打傷害）" % [val.s_range, val.s_time, val.s_amp]
@@ -1566,18 +2692,24 @@ func _build_ui() -> void:
 	var row2 := HBoxContainer.new()
 	box.add_child(row2)
 	# 技能按鈕獨立一排、比較大；按了會施放，下方的滑桿也切到那個技能
-	var row_s := HBoxContainer.new()
-	box.add_child(row_s)
-	for item in [["震地", _cast_quake], ["穿透拳", _cast_pierce], ["連環拳", _cast_flurry], ["戰吼", _cast_roar], ["雷鏈", _cast_chain]]:
+	# 技能多了，分成兩排（每排四顆）
+	var skills := [["震地", _cast_quake], ["穿透拳", _cast_pierce], ["連環拳", _cast_flurry], ["戰吼", _cast_roar], ["雷鏈", _cast_chain], ["烈焰掌", _cast_flame], ["金鐘罩", _cast_guard], ["分身", _cast_clone], ["天降掌", _cast_palm], ["瞬影千擊", _cast_ult]]
+	var srow: HBoxContainer = null
+	var nrow := 0
+	for i in skills.size():
+		if i % 4 == 0:
+			srow = HBoxContainer.new()
+			box.add_child(srow)
+			box.move_child(srow, nrow)
+			nrow += 1
 		var sb := Button.new()
-		sb.text = item[0]
+		sb.text = skills[i][0]
 		sb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		sb.custom_minimum_size.y = 90
-		sb.add_theme_font_size_override("font_size", 34)
+		sb.custom_minimum_size.y = 76
+		sb.add_theme_font_size_override("font_size", 32)
 		sb.focus_mode = Control.FOCUS_NONE
-		sb.pressed.connect(item[1])
-		row_s.add_child(sb)
-	box.move_child(row_s, 0)
+		sb.pressed.connect(skills[i][1])
+		srow.add_child(sb)
 	for item in [["重置", _reset], ["換隊形", _toggle_layout], ["走動", _toggle_walk], ["回遊戲", _back], ["重整", HeroRig.reload_page.bind(get_tree())]]:
 		var b := Button.new()
 		b.text = item[0]
@@ -1615,6 +2747,11 @@ func _test_args() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--cast="): get_tree().create_timer(float(a.split("=")[1])).timeout.connect(_cast_quake)
 		elif a.begins_with("--pierce="): get_tree().create_timer(float(a.split("=")[1])).timeout.connect(_cast_pierce)
+		elif a.begins_with("--ult="): get_tree().create_timer(float(a.split("=")[1])).timeout.connect(_cast_ult)
+		elif a.begins_with("--palm="): get_tree().create_timer(float(a.split("=")[1])).timeout.connect(_cast_palm)
+		elif a.begins_with("--clone="): get_tree().create_timer(float(a.split("=")[1])).timeout.connect(_cast_clone)
+		elif a.begins_with("--guard="): get_tree().create_timer(float(a.split("=")[1])).timeout.connect(_cast_guard)
+		elif a.begins_with("--flame="): get_tree().create_timer(float(a.split("=")[1])).timeout.connect(_cast_flame)
 		elif a.begins_with("--chain="): get_tree().create_timer(float(a.split("=")[1])).timeout.connect(_cast_chain)
 		elif a.begins_with("--roar="): get_tree().create_timer(float(a.split("=")[1])).timeout.connect(_cast_roar)
 		elif a.begins_with("--flurry="): get_tree().create_timer(float(a.split("=")[1])).timeout.connect(_cast_flurry)
