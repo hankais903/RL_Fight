@@ -1,9 +1,7 @@
 class_name SkillBase
 extends Node3D
-
-
-
-
+# 十招技能的判定、表演、共用狀態，以及打擊特效。遊戲（game.gd）和技能測試場（skill_lab.gd）都繼承它，
+# 所以技能只要在這裡改一次，兩邊就一起變。
 
 var BASE_DMG := 5.0
 var val := {"range": 2.5, "dmg": 1.5, "knock": 2.0, "p_len": 4.0, "p_dmg": 0.5, "p_wid": 0.8, "f_hits": 8.0, "f_dmg": 0.6, "f_fin": 2.0, "s_range": 3.5, "s_time": 2.5, "s_amp": 2.0, "c_jumps": 6.0, "c_dist": 2.5, "c_dmg": 1.5, "fl_ang": 90.0, "fl_len": 4.0, "fl_burn": 3.0, "g_time": 3.0, "g_ref": 1.0, "g_knock": 1.0, "cl_n": 2.0, "cl_time": 4.0, "cl_dmg": 0.6, "pm_r": 2.6, "pm_dmg": 3.0, "pm_knock": 2.0, "u_r": 5.0, "u_dmg": 3.0, "u_knock": 3.5}
@@ -126,7 +124,7 @@ func _quake() -> void:
 		# 震波的前緣到了才生效
 		# 光環是先快後慢地擴出去的，照同一條曲線算它掃到這個敵人的時間
 		var delay := WAVE_TIME * (1.0 - pow(1.0 - clampf(off.length() / r, 0.0, 1.0), 1.0 / 3.0))
-		get_tree().create_timer(delay).timeout.connect(_quake_hit.bind(e, dir))
+		_after(delay).timeout.connect(_quake_hit.bind(e, dir))
 	# 表現：定格一下、鏡頭震動、聲音、圓形震波
 	hitstop = 0.08
 	shake = 0.5
@@ -185,7 +183,7 @@ func _pierce() -> void:
 		if absf(off.dot(side)) > (val.p_wid as float) * 0.5 + 0.3 * (e.mul as float): continue
 		last_hits += 1
 		far = maxf(far, along)
-		get_tree().create_timer(along / PIERCE_SPEED).timeout.connect(_strike.bind(e, dir, BASE_DMG * (val.p_dmg as float)))
+		_after(along / PIERCE_SPEED).timeout.connect(_strike.bind(e, dir, BASE_DMG * (val.p_dmg as float)))
 	# 爆發：定格、鏡頭大力震加瞬間拉近、定格後接一小段慢動作、聲音疊兩層
 	hitstop = 0.05      # 發射的瞬間只頓一下：拳頭還在往前送，定太久會停在半路
 	shake = 0.5
@@ -269,7 +267,7 @@ func _strike_point(e: Dictionary, dir: Vector3) -> Vector3:
 	d = d.normalized() if d.length() > 0.05 else Vector3(sin(hero_yaw), 0, cos(hero_yaw))
 	return Vector3(c.x, best_h, c.z) - d * r * 0.85
 
-# 用著色器畫的一片特效；回傳 [節點, 材質]''',1)
+# 用著色器畫的一片特效；回傳 [節點, 材質]
 func _fx_shader_piece(mesh: Mesh, shader: String, col: Color) -> Array:
 	# 柔光光球一律換成特效素材包的光球動畫（循環播放），顏色換成原本指定的色；呼叫的人照樣調 alpha、縮放
 	if shader == "fx_glow" and use_sheet_glow and SHEETS.has("orb"):
@@ -288,8 +286,7 @@ func _fx_shader_piece(mesh: Mesh, shader: String, col: Color) -> Array:
 		mi.set_meta("col", col)
 	return [mi, m]
 
-# 命中閃光（逐格特效）''')
-# 循環模式也綁在節點身上
+# 逐格特效大圖：[欄, 列, 格數, 寬高比]（由 tools/fx_atlas.py 拼成）
 const SHEETS := {
 	"ice_burst": [4, 4, 15, 0.978],     # 藍色爆光（戰吼）
 	"gold_spark": [5, 4, 19, 1.011],    # 金色光點散開（天降掌）
@@ -376,11 +373,10 @@ func _orb_piece(col: Color) -> Array:
 	tw.tween_method(step, 0.0, n - 0.999, 0.45)
 	tw.set_loops()
 	return [mi, m]
-# ================= 打擊特效（版本 102：照使用者給的參考動圖重做） =================
-# 參考的是格鬥遊戲常見的「火花式」打擊（使用者提供的參考動圖），拆成幾層，全部自己畫：
-# (1) 命中點一團極短的白黃爆亮；(2) 大量細長的橘黃火花線，往打擊方向噴最多、四周也有，飛得快、慢慢減速，
-# 其中一部分變成火星往下飄；(3) 重擊以上命中點後方一大片暗紅橘的光暈；(4) 暴擊以上沿打擊方向捲出兩三圈火焰漩渦環；''','''# 參考的是格鬥遊戲常見的「火花式」打擊（使用者提供的參考動圖），全部用 3D 的形狀自己畫（版本 104）：
-# (5) 收尾加幾道黑色墨線增加對比。level：0 一般、1 重擊、2 暴擊、3 收尾。col：火花的顏色（技能各自的色系）
+# ================= 打擊特效（版本 102 起照使用者給的參考動圖做，104 改成全立體，105 集中在打擊方向） =================
+# (1) 命中點一瞬間的小亮光；(2) 立體尖刺；(3) 重擊以上沿打擊方向拉長的衝擊波球殼；(4) 火花線；
+# (5) 暴擊以上的立體漩渦環；(6) 收尾的黑色墨線。全部往打擊方向、一瞬間就結束，不往四周放射（會像煙火）。
+# level：0 一般、1 重擊、2 暴擊、3 收尾。col：火花的顏色（技能各自的色系）
 const SPARK_MAX := 520
 var sparks: Array = []           # {p, v, t, life, len, w, col, g}
 var spark_mm: MultiMeshInstance3D = null
@@ -497,12 +493,7 @@ func _hit_burst(pos: Vector3, dir: Vector3, level: int, col := SPARK_COL, scale 
 			"len": randf_range(0.5, 1.1) * (1.0 + level * 0.3) * scale, "w": randf_range(0.05, 0.09) * (1.0 + level * 0.2) * scale, "col": col.lerp(Color.WHITE, 0.35)})
 	# 衝擊波球殼（重擊以上）：邊緣亮、中間透明，從命中點快速撐開淡掉
 	if level >= 1:
-		var sp_mesh := SphereMesh.new()
-		sp_mesh.radius = 0.5
-		sp_mesh.height = 1.0
-		sp_mesh.radial_segments = 20
-		sp_mesh.rings = 10
-		var sh := _fx_shader_piece(sp_mesh, "fx_shell", col.lerp(Color(1.0, 0.7, 0.3), 0.5))
+		var sh := _fx_shader_piece(_shell_mesh(), "fx_shell", col.lerp(Color(1.0, 0.7, 0.3), 0.5))
 		var shell: MeshInstance3D = sh[0]
 		var shm: ShaderMaterial = sh[1]
 		# 沿打擊方向拉長的橢球（像被打出去的一股氣），中心往前挪一點
@@ -612,7 +603,8 @@ func _spark_draw(list: Array, mi: MultiMeshInstance3D, dt: float) -> void:
 		c.a = (1.0 - u) * (1.0 - u * 0.3)
 		mm.set_instance_color(k, c)
 	mm.visible_instance_count = n
-	# 速度線：跟著速度方向、頭貼著金幣往後拖，長度跟速度成正比
+
+# 立體尖刺：一瞬間刺出再變細消失
 func _spike_update(dt: float) -> void:
 	if spike_mm == null: return
 	var mm := spike_mm.multimesh
@@ -681,7 +673,7 @@ func _fx_meshes() -> void:
 		st.add_vertex(pts[k][0])
 	fx_strip = st.commit()
 
-# ---- 第一段：蓄力 ----''')
+# ---- 第一段：蓄力 ----
 func _orb_clear() -> void:
 	if orb != null and is_instance_valid(orb):
 		var o: Node3D = orb
@@ -690,7 +682,7 @@ func _orb_clear() -> void:
 		tw.tween_callback(o.queue_free)
 	orb = null
 
-# ---- 第一段：蓄力 ----''')
+# ---- 第一段：蓄力 ----
 func _charge_fx(dur: float) -> void:
 	_fx_meshes()
 	var at := _fist(false)
@@ -965,7 +957,7 @@ func _flurry_finish(e: Dictionary, dir: Vector3) -> void:
 	var p0: Vector3 = e.pos
 	var at := p0 + Vector3(0, 1.25, 0)
 	_hit_fx(at, dir, 2.2, Color(1.0, 0.25, 0.15))
-	# 命中點炸一團紅光''','''	_hit_fx(at, dir, 2.2, Color(1.0, 0.25, 0.15))
+	# 命中點炸一團紅光
 	var f := _fx_shader_piece(fx_quad, "fx_glow", FLURRY_COL)
 	var fl: MeshInstance3D = f[0]
 	var flm: ShaderMaterial = f[1]
@@ -1002,7 +994,7 @@ func _flurry_finish(e: Dictionary, dir: Vector3) -> void:
 		var lat := off.dot(side)
 		if absf(lat) > 0.9: continue
 		var away := (dir * 0.6 + side * (1.0 if lat >= 0.0 else -1.0)).normalized()
-		get_tree().create_timer(along / 11.0).timeout.connect(_bowled.bind(o, away))
+		_after(along / 11.0).timeout.connect(_bowled.bind(o, away))
 
 # ================= 技能：戰吼（冰凍） =================
 # 主角大喝一聲，一圈寒氣從身上往外衝，掃到的敵人整個凍住（動作停住、不走不打），凍住期間受到的傷害加倍；時間到或被打死冰就碎掉。
@@ -1171,7 +1163,7 @@ func _roar() -> void:
 		off.y = 0
 		if off.length() > r: continue
 		var delay2 := ROAR_WAVE * (1.0 - pow(1.0 - clampf(off.length() / r, 0.0, 1.0), 1.0 / 3.0))
-		get_tree().create_timer(delay2).timeout.connect(_freeze.bind(e))
+		_after(delay2).timeout.connect(_freeze.bind(e))
 
 # 冰晶的形狀：六角柱，底部略窄、中段最寬、上端收成小的六角平頂；每一面都是平的（不做平滑），才有稜有角。
 # 底在原點、高 1、最寬處半徑 1，用的時候再縮放
@@ -1409,7 +1401,7 @@ func _chain() -> void:
 		cur = nxt
 	for i in path.size():
 		var prev = null if i == 0 else path[i - 1]
-		get_tree().create_timer(i * CHAIN_GAP).timeout.connect(_chain_hit.bind(path[i], prev, from, i))
+		_after(i * CHAIN_GAP).timeout.connect(_chain_hit.bind(path[i], prev, from, i))
 
 func _chain_hit(e: Dictionary, prev, from: Vector3, i: int) -> void:
 	if not is_instance_valid(e.node): return
@@ -1454,7 +1446,7 @@ func _chain_hit(e: Dictionary, prev, from: Vector3, i: int) -> void:
 		ea.seek(0.1, true)
 	# 餘波：身上殘留幾道小電弧
 	for k in 4:
-		get_tree().create_timer(0.1 + k * 0.11 + randf() * 0.04).timeout.connect(_residual.bind(e))
+		_after(0.1 + k * 0.11 + randf() * 0.04).timeout.connect(_residual.bind(e))
 
 func _residual(e: Dictionary) -> void:
 	if not is_instance_valid(e.node) or e.dead: return
@@ -1467,8 +1459,8 @@ func _residual(e: Dictionary) -> void:
 # 一道閃電會閃兩三下（每次的鋸齒形狀都不一樣），最後一下慢一點淡掉
 func _bolt_flicker(a: Vector3, b: Vector3, width: float) -> void:
 	_bolt(a, b, width, 0.09, 9, 0.3, true)
-	get_tree().create_timer(0.05).timeout.connect(_bolt.bind(a, b, width * 0.9, 0.09, 9, 0.3, false))
-	get_tree().create_timer(0.1).timeout.connect(_bolt.bind(a, b, width * 0.8, 0.38, 9, 0.3, true))
+	_after(0.05).timeout.connect(_bolt.bind(a, b, width * 0.9, 0.09, 9, 0.3, false))
+	_after(0.1).timeout.connect(_bolt.bind(a, b, width * 0.8, 0.38, 9, 0.3, true))
 
 # 畫一道鋸齒狀的閃電：a 到 b 之間切成幾段，中間的點隨機偏移；每段是兩片交叉的發光片（fx_bolt）。
 # width 粗細、life 多久淡掉、segs 幾段、jag 偏移的幅度、branch 要不要長分岔
@@ -1717,7 +1709,7 @@ func _flame() -> void:
 		var d := off.length()
 		if d > l + 0.3 * (e.mul as float): continue
 		if d > 0.3 and absf(angle_difference(hero_yaw, atan2(off.x, off.z))) > half: continue
-		get_tree().create_timer(d / FLAME_SPEED).timeout.connect(_ignite.bind(e))
+		_after(d / FLAME_SPEED).timeout.connect(_ignite.bind(e))
 
 # 被火掃到：當下受一點傷，然後著火
 func _ignite(e: Dictionary) -> void:
@@ -1904,7 +1896,7 @@ func _guard_ripple(s0: float, s1: float, life: float, strength: float) -> void:
 	tw.tween_method(step, strength, 0.0, life)
 	tw.chain().tween_callback(mi.queue_free)
 
-# 罩子持續期間''','''	# 漣漪也跟著主角走（金鐘罩要跟著主角移動）
+# 罩子持續期間：敵人擋在罩子外面，漣漪也跟著主角走（金鐘罩要跟著主角移動）
 const GUARD_R := 1.3            # 鐘形罩子最外圈的半徑（_bell_mesh 的底部）
 func _guard_reach(e: Dictionary) -> float:
 	if shield_t <= 0.0 or shield == null: return 0.0
@@ -2083,7 +2075,7 @@ func _clone_place(n: int) -> void:
 		(c.anim as AnimationPlayer).speed_scale = HeroRig.IDLE_SPEED
 		create_tween().tween_property(node, "position", c.home, 0.2).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
 		# 分出去的路上留下一個個角色的殘影（使用者要求：啟動跟收回的特效用角色的殘影表現）
-		for k in 2: get_tree().create_timer(0.03 + k * 0.08).timeout.connect(_afterimage.bind(node, 0.75 - k * 0.15, 0.36))
+		for k in 2: _after(0.03 + k * 0.08).timeout.connect(_afterimage.bind(node, 0.75 - k * 0.15, 0.36))
 		_sprite_fx("purple_smoke", c.home + Vector3(0, 1.1, 0), 2.6, 0.45, Color.WHITE, false, 1.2)
 	_afterimage(hero, 0.8, 0.45)
 	_sprite_fx("purple_vortex", base + Vector3(0, 1.0, 0), 3.0, 0.5, Color.WHITE, false, 1.1)
@@ -2131,7 +2123,7 @@ func _clone_update(dt: float) -> void:
 			# 時間到：殘影收回主角身上、淡掉
 			c.on = false
 			c.act = null
-			for k in 2: get_tree().create_timer(k * 0.08).timeout.connect(_afterimage.bind(node, 0.75 - k * 0.15, 0.36))
+			for k in 2: _after(k * 0.08).timeout.connect(_afterimage.bind(node, 0.75 - k * 0.15, 0.36))
 			_sprite_fx("purple_smoke", node.position + Vector3(0, 1.1, 0), 2.2, 0.4, Color.WHITE, false, 1.1)
 			var tw := create_tween()
 			tw.tween_property(node, "position", Vector3(hero.position.x, 0, hero.position.z), 0.18).set_ease(Tween.EASE_IN)
@@ -2715,7 +2707,7 @@ func _sk_kill(e: Dictionary, dir: Vector3, far: float) -> void:
 	e.burn = 0.0
 	last_kills += 1
 	for m in e.meshes: (m as MeshInstance3D).material_overlay = null
-	(e.fix as BodyFix).foot_ik = false
+	EnemyRig.set_lying(e.rig, true)
 	(e.node as Node3D).set_meta("down", true)
 	(e.node as Node3D).rotation.y = atan2(-dir.x, -dir.z)
 	var ea: AnimationPlayer = e.anim
@@ -2793,15 +2785,34 @@ func _sk_tick(dt: float, real: float) -> void:
 			cast = null
 			anim.play("idle", 0.25)
 			anim.speed_scale = HeroRig.IDLE_SPEED
+	_sk_world(dt)
+
+# 不受主角定格影響、一直在進行的部分：罩子、分身、光球清理。
+# 火花與尖刺（_spark_update）由遊戲／測試場在每格最後呼叫，定格時也照常播，才會跟閃光、衝擊波同時爆開
+func _sk_world(dt: float) -> void:
 	sk_clock += dt
 	_glow_sweep()
-	_spark_update(dt)
 	# 保險：技能已經結束但蓄力的光球還在（任何中途結束的情況），一律收掉
 	if cast == null and orb != null: _orb_clear()
 	_guard_update(dt)
 	_clone_update(dt)
 
+# 技能裡的延遲動作一律用這個：暫停時（升級選技能）計時也跟著停，不會在選單後面繼續打到人
+func _after(sec: float) -> SceneTreeTimer:
+	return get_tree().create_timer(sec, false)
+
 # ---------------- 效能：共用網格、預先編譯 ----------------
+# 衝擊波球殼共用一顆單位球（每次命中都新建網格的話，手機要重新上傳一次）
+var shell_mesh: SphereMesh = null
+func _shell_mesh() -> SphereMesh:
+	if shell_mesh == null:
+		shell_mesh = SphereMesh.new()
+		shell_mesh.radius = 0.5
+		shell_mesh.height = 1.0
+		shell_mesh.radial_segments = 20
+		shell_mesh.rings = 10
+	return shell_mesh
+
 # 同樣大小的方塊網格只建一次（技能每放一次都要幾十條光條，每條都新建網格很浪費）
 var box_cache := {}
 func _box(size: Vector3) -> BoxMesh:

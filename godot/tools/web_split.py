@@ -18,6 +18,22 @@ for f in sorted(os.listdir(src)):
         shutil.copy(p, os.path.join(out, f))
 html = open(os.path.join(src, 'index.html'), encoding='utf-8').read()
 patch = '''<script>
+// 鎖定每秒 30 格：引擎的主迴圈每次都用 requestAnimationFrame 排下一格，這裡讓同一個主迴圈至少隔 30 毫秒才跑一次。
+// 螢幕每秒 60 格就是每 2 次跑 1 次，90 格每 3 次、120 格每 4 次，間隔固定，畫面最平順；引擎的運算也一起減少（手機比較不燙）
+(function () {
+  if (!window.requestAnimationFrame) return;
+  var raf = window.requestAnimationFrame.bind(window), last = new WeakMap();
+  window.requestAnimationFrame = function (cb) {
+    return raf(function step(t) {
+      var p = last.get(cb);
+      if (p !== undefined && t >= p && t - p < 30) { raf(step); return; }
+      last.set(cb, t); cb(t);
+    });
+  };
+  window.__rl30 = true;
+})();
+</script>
+<script>
 // 大檔分塊載入：把切開的小塊抓回來拼成原本的檔案，再交給引擎
 (function () {
   var PARTS = %s, _fetch = window.fetch.bind(window);

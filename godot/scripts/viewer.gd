@@ -49,6 +49,7 @@ var test_bias := -1.0
 var ref: Node3D = null   # 對照用：動作檔原本的骨架模型
 
 func _ready() -> void:
+	HeroRig.lock_fps()
 	studio = Node3D.new()
 	add_child(studio)
 	var env := Environment.new()
@@ -289,7 +290,7 @@ func _watch_fps(dt: float) -> void:
 		warmup -= dt
 		return
 	fps_t += dt
-	if drew: fps_n += 1
+	fps_n += 1
 	if fps_t < 1.5: return
 	fps_now = fps_n / fps_t
 	fps_t = 0.0
@@ -395,15 +396,7 @@ func _unhandled_input(ev: InputEvent) -> void:
 		cam_yaw -= ev.relative.x * 0.008
 		cam_pitch = clampf(cam_pitch + ev.relative.y * 0.005, 0.0, 1.2)
 
-var draw_acc := 0.0
-var drew := true
 func _process(_dt: float) -> void:
-	# 跟遊戲一樣鎖定每秒最多畫 30 格（手機比較不燙）；帶測試參數啟動時不限制
-	if OS.get_cmdline_user_args().is_empty():
-		draw_acc += _dt
-		drew = draw_acc >= (1.0 / 30.0) * 0.9
-		if drew: draw_acc = 0.0
-		RenderingServer.render_loop_enabled = drew
 	_watch_fps(_dt)
 	_update_combo(_dt)
 	hit_flash = maxf(0.0, hit_flash - _dt)

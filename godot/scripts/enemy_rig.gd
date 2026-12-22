@@ -67,7 +67,9 @@ static func _strip_root_motion(an: Animation) -> float:
 	return 0.0
 
 # 建立一隻敵人。回傳 {node, skel, anim, fix, meshes, move（移動用的動作名稱）, move_speed（該動作原速的前進速度，公尺／秒）}
-static func build(kind := "grunt", scale_mul := 1.0) -> Dictionary:
+# simple＝省運算的版本（遊戲裡遠鏡頭下的小兵）：不掛骨架修正器，直接把骨架墊高同樣的量，畫面一樣。
+# 骨架只要掛著修正器，引擎每格都要備份、還原整副 65 根骨頭，一大群敵人很可觀
+static func build(kind := "grunt", scale_mul := 1.0, simple := false) -> Dictionary:
 	_prepare()
 	if not KINDS.has(kind): kind = "grunt"
 	var K: Array = KINDS[kind]
@@ -92,18 +94,48 @@ static func build(kind := "grunt", scale_mul := 1.0) -> Dictionary:
 		mi.lod_bias = lod_bias
 	var move_speed: float = move_raw[K[1]] * skel.motion_scale * SCALE
 	if kind == "grunt": walk_speed = move_speed
-	var fix := BodyFix.new()
-	fix.name = "BodyFix"
-	fix.setup(skel, (meshes[0] as MeshInstance3D).skin)
-	fix.hips_raise = K[2]
-	fix.head_lift = 0.0
-	fix.foot_lock = false          # 敵人一直在走，腳不能固定在地上
-	fix.foot_ik = foot_ik
-	skel.add_child(fix)
+	var fix: BodyFix = null
+	var ground := skel.position                                   # 沒墊高的位置（躺下時用）
+	var lift := skel.transform * Vector3(0, K[2], 0)              # 站著時的位置（整個人抬高鞋底的厚度差）
+	if simple:
+		skel.position = lift
+	else:
+		fix = BodyFix.new()
+		fix.name = "BodyFix"
+		fix.setup(skel, (meshes[0] as MeshInstance3D).skin)
+		fix.hips_raise = K[2]
+		fix.head_lift = 0.0
+		fix.foot_lock = false          # 敵人一直在走，腳不能固定在地上
+		fix.foot_ik = foot_ik
+		skel.add_child(fix)
 	var anim := AnimationPlayer.new()
 	node.add_child(anim)
 	anim.add_animation_library("", lib)
-	return {"node": node, "skel": skel, "anim": anim, "fix": fix, "meshes": meshes, "move": K[1], "move_speed": move_speed, "kind": kind}
+	return {"node": node, "skel": skel, "anim": anim, "fix": fix, "meshes": meshes, "move": K[1], "move_speed": move_speed, "kind": kind, "ground": ground, "lift": lift}
+
+# 站著／躺下切換：躺下時不能抬高，不然整個人會浮在地面上。rig 是 build() 的結果
+static func set_lying(rig: Dictionary, on: bool) -> void:
+	if rig.fix != null: (rig.fix as BodyFix).foot_ik = not on
+	else: (rig.skel as Skeleton3D).position = rig.ground if on else rig.lift
+
+# 回收再用：倒下沉進地面後先藏起來，下一隻同種類的敵人直接拿來用（重新建立一隻要讀整個模型，手機上會頓一下）
+static func park(rig: Dictionary) -> void:
+	(rig.anim as AnimationPlayer).stop()
+	(rig.anim as AnimationPlayer).active = false
+	if rig.fix != null: (rig.fix as BodyFix).active = false
+	(rig.node as Node3D).visible = false
+	(rig.node as Node3D).process_mode = Node.PROCESS_MODE_DISABLED
+
+static func unpark(rig: Dictionary, scale_mul: float) -> void:
+	var node: Node3D = rig.node
+	node.remove_meta("down")
+	node.scale = Vector3.ONE * SCALE * scale_mul
+	node.rotation = Vector3.ZERO
+	node.visible = true
+	node.process_mode = Node.PROCESS_MODE_INHERIT
+	(rig.anim as AnimationPlayer).active = true
+	if rig.fix != null: (rig.fix as BodyFix).active = true
+	set_lying(rig, false)
 
 static var foot_ik := true      # 測試用開關
 static var lod_bias := 1.0     # 遠距離簡化的傾向（越小越早換成面數少的版本）

@@ -47,18 +47,17 @@ var layout := "ring"           # 敵人的隊形：ring 三圈、line 四個方�
 var info: Label
 var walking := false
 var value_labels := {}
-var draw_acc: = 0.0
 
 func _ready() -> void:
 	Engine.time_scale = 1.0        # 上一場如果停在慢動作（例如倒下重來），先恢復正常
-	RenderingServer.render_loop_enabled = true
+	HeroRig.lock_fps()
 	get_tree().paused = false
 	TunePanel.load_saved()
 	sfx = Sfx.new()
 	add_child(sfx)
 	street = Plaza.new()
 	add_child(street)
-	var we: = WorldEnvironment.new()
+	var we := WorldEnvironment.new()
 	we.environment = street.env
 	add_child(we)
 	street.set_tod("day")
@@ -128,7 +127,7 @@ func _spawn(kind: String, pos: Vector3) -> void:
 	ea.play(rig.move)
 	ea.seek(randf() * ea.current_animation_length, true)
 	ea.speed_scale = 0.0
-	enemies.append({"kind": kind, "node": node, "anim": ea, "fix": rig.fix, "meshes": rig.meshes, "move": rig.move, "move_speed": rig.move_speed, "mul": mul,
+	enemies.append({"kind": kind, "node": node, "anim": ea, "rig": rig, "meshes": rig.meshes, "move": rig.move, "move_speed": rig.move_speed, "mul": mul,
 		"pos": pos, "hp": ENEMY_HP[kind], "dead": false, "flash": 0.0, "stun": 0.0, "push": null, "life": 0.0, "frozen": 0.0, "ice": null, "burn": 0.0, "burn_tick": 0.0, "burn_fx": 0.0, "punch": -1.0, "punched": false, "atk": randf_range(0.5, 1.2)})
 
 func _update_enemies(dt: float) -> void:
@@ -190,12 +189,6 @@ func _update_enemies(dt: float) -> void:
 
 # ---------------- 每格更新 ----------------
 func _process(delta: float) -> void:
-	# 跟遊戲一樣鎖定每秒最多畫 30 格
-	if OS.get_cmdline_user_args().is_empty():
-		draw_acc += delta
-		var drew := draw_acc >= (1.0 / 30.0) * 0.9
-		if drew: draw_acc = 0.0
-		RenderingServer.render_loop_enabled = drew
 	# 慢動作用真實時間倒數（delta 已經被時間倍率縮小過，要除回來）
 	var real := delta / maxf(0.05, Engine.time_scale)
 	if slow_t > 0.0 and hitstop <= 0.0:
@@ -203,7 +196,7 @@ func _process(delta: float) -> void:
 		Engine.time_scale = 0.3
 	elif Engine.time_scale != 1.0 and hitstop <= 0.0:
 		Engine.time_scale = minf(1.0, Engine.time_scale + real * 5.0)
-	var dt := minf(delta, 1.0 / 30.0)
+	var dt := minf(delta, 0.05)
 	time += real
 	shake = maxf(0.0, shake - real * 1.6)
 	zoom = maxf(0.0, zoom - real * 14.0)
@@ -211,9 +204,11 @@ func _process(delta: float) -> void:
 	if hitstop > 0.0:
 		hitstop -= real
 		anim.speed_scale = 0.02
+		_spark_update(dt)
 		return
 	_sk_tick(dt, real)
 	if not time_stop: _update_enemies(dt)
+	_spark_update(dt)
 	var alive := 0
 	for e in enemies:
 		if not e.dead: alive += 1
@@ -361,7 +356,6 @@ func _toggle_walk() -> void:
 
 func _back() -> void:
 	Engine.time_scale = 1.0
-	RenderingServer.render_loop_enabled = true
 	get_tree().change_scene_to_file("res://main.tscn")
 
 # ---------------- 測試用 ----------------

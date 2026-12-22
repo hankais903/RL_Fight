@@ -31,7 +31,17 @@ static func move_time(move: String) -> Array:
 	return [wind, wind + (m[5] - m[1]) / 30.0 / RECOVER_SPEED]
 
 # 試玩版的版本編號：每次發佈試玩連結前加一，顯示在畫面左上角，讓使用者確認看到的是不是最新版
-const BUILD := 107
+const BUILD := 108
+
+# 整個遊戲鎖定每秒 30 格（使用者指定），畫面、敵人動作、頭髮飄帶的運算一起降下來，手機才會真的比較不燙。
+# 以前只是「不畫」，運算還是照螢幕的每秒 60 或 120 格在跑。
+# 網頁版由載入頁的程式控制（tools/web_split.py：每兩次螢幕更新才讓引擎跑一格，間隔最平均），其他平台用引擎的上限。
+# 帶測試參數啟動時不限制
+const FPS := 30
+static func lock_fps() -> void:
+	RenderingServer.render_loop_enabled = true
+	var by_page := OS.has_feature("web") and bool(JavaScriptBridge.eval("!!window.__rl30", true))
+	Engine.max_fps = 0 if by_page or not OS.get_cmdline_user_args().is_empty() else FPS
 
 # 重新載入：網頁版是重新載入整個頁面（會抓到最新發佈的版本），其他平台是重新開始目前的場景
 static func reload_page(tree: SceneTree) -> void:
