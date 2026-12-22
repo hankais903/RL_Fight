@@ -31,7 +31,7 @@ static func move_time(move: String) -> Array:
 	return [wind, wind + (m[5] - m[1]) / 30.0 / RECOVER_SPEED]
 
 # 試玩版的版本編號：每次發佈試玩連結前加一，顯示在畫面左上角，讓使用者確認看到的是不是最新版
-const BUILD := 108
+const BUILD := 109
 
 # 整個遊戲鎖定每秒 30 格（使用者指定），畫面、敵人動作、頭髮飄帶的運算一起降下來，手機才會真的比較不燙。
 # 以前只是「不畫」，運算還是照螢幕的每秒 60 或 120 格在跑。

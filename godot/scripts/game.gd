@@ -138,6 +138,7 @@ func _ready() -> void:
 	fix = h.fix
 	skel = h.skel
 	hips_bone = skel.find_bone("Hips")
+	anim.mixer_applied.connect(_on_pose)
 	add_child(hero)
 	street.add_character(hero)
 	_sk_init()
@@ -965,13 +966,14 @@ func _update_combat(dt: float) -> void:
 		if atk.t >= atk.total: atk = null
 	else:
 		fix.foot_lock = true
-	_keep_in_ring()
 	# 平滑轉向
 	hero_yaw = lerp_angle(hero_yaw, face_yaw, minf(1.0, dt * 18.0))
 	hero.rotation.y = hero_yaw
 
 # 主角不可以超出黃圈：看的是身體（髖部）實際的位置，不是站位點——出招時動作本身會往前踏，
 # 飛踢甚至離站位點 60 公分。只要身體超出範圍，就把整個人往圈內推回來。
+# 由動作播放器的 mixer_applied 訊號呼叫：這一格的動作套用完、骨架還沒畫出來的時候。
+# 不可以放在 _process 裡檢查：那時讀到的還是上一格的姿勢，後面又會轉身，飛踢收腳轉身時量到過超出 38 公分
 func _keep_in_ring() -> void:
 	var hips: Vector3 = skel.global_transform * skel.get_bone_pose_position(hips_bone)
 	var r := Vector2(hips.x, hips.z).length()
@@ -979,6 +981,20 @@ func _keep_in_ring() -> void:
 	if r > lim:
 		var push := Vector3(hips.x, 0, hips.z) / r * (r - lim)
 		hero.position -= push
+		if r - lim > 0.005: fix.foot_lock = false      # 人被推著移動時不能固定腳，不然腳會被拖著
+
+# 主角的姿勢剛更新。換招時會先跳到新動作的姿勢、接著才轉身，所以 _hero_tick 進行中先記著，等轉完身再檢查
+# （不能只等播放器自己更新：上一個動作剛好播完停下的那一格，播放器要到下一格才會再更新）
+var pose_busy := false
+var pose_late := false
+func _on_pose() -> void:
+	if pose_busy: pose_late = true
+	else: _keep_in_ring()
+
+# 測試用：骨架全部算完、真正要畫的那個姿勢離擂台中心多遠
+func _dbg_ring() -> void:
+	var hw: Vector3 = skel.global_transform * skel.get_bone_global_pose(hips_bone).origin
+	dbg_far = maxf(dbg_far, Vector2(hw.x, hw.z).length())
 
 func _process(delta: float) -> void:
 	frame_us = Time.get_ticks_usec()
@@ -1013,7 +1029,6 @@ func _process(delta: float) -> void:
 	if stopped:
 		hitstop -= dt
 		anim.speed_scale = 0.02
-		_keep_in_ring()          # 定格的姿勢可能比上一格往前踏了一點，一樣不可以超出黃圈
 		if hold != null and is_instance_valid(hold.node):
 			(hold.node as Node3D).position = (hold.pos as Vector3) + last_dir * sin(time * 95.0) * 0.07
 		if hold_all:
@@ -1040,8 +1055,6 @@ func _process(delta: float) -> void:
 		var ms := (Time.get_ticks_usec() - frame_us) / 1000.0
 		if ms > 12.0: print("　慢的一格 %.1f 毫秒（技能：%s）時間 %.1f 敵人 %d 等級 %d" % [ms, cast.skill if cast != null else "無", time, enemies.size(), level])
 	if dbg_on:
-		var hw: Vector3 = skel.global_transform * skel.get_bone_pose_position(hips_bone)
-		dbg_far = maxf(dbg_far, Vector2(hw.x, hw.z).length())
 		for e in enemies: dbg_push = maxf(dbg_push, (e.vel as Vector3).length())
 	_update_camera(dt)
 	_update_hud(dt)
@@ -1051,6 +1064,7 @@ func _process(delta: float) -> void:
 
 # 主角：正在放技能就跑技能，不然就自動出拳、時機到了自動放技能
 func _hero_tick(dt: float) -> void:
+	pose_busy = true
 	var was_cast: bool = cast != null
 	var hs0 := hitstop
 	var sl0 := slow_t
@@ -1074,6 +1088,9 @@ func _hero_tick(dt: float) -> void:
 		anim.speed_scale = slow_now * (HeroRig.IDLE_SPEED if atk == null else (HeroRig.RECOVER_SPEED if atk.hit else HeroRig.WIND_SPEED) * atk_speed)
 	else:
 		fix.foot_lock = false
+	pose_busy = false
+	if pose_late:
+		pose_late = false
 		_keep_in_ring()
 
 # 全場定格（收尾、終結的一拳）：敵人的動作也停住。被打的那一個不停，受擊動作要看得到
@@ -1648,6 +1665,7 @@ func _test_args() -> void:
 		auto_quality = false
 		auto_pick = true
 		dbg_on = true
+		skel.skeleton_updated.connect(_dbg_ring)
 	for a in args:
 		if a.begins_with("--lod="): EnemyRig.lod_bias = float(a.split("=")[1])
 		if a.begins_with("--seed="): seed(int(a.split("=")[1]))      # 固定亂數，測試才能重現（要放在 --spawn 前面）
