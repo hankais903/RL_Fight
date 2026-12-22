@@ -30,6 +30,7 @@ func _ready() -> void:
 	streams["crit"] = _make(0.24, _crit)
 	streams["boom"] = _make(0.5, _boom)
 	streams["hurt"] = _make(0.16, _hurt)
+	streams["coin"] = _make(0.2, _coin)
 	# 讀音檔：先找「開頭_1、開頭_2…」，沒有編號的就找「開頭」本身
 	for key in FILES:
 		var list: Array = []
@@ -47,6 +48,7 @@ func _ready() -> void:
 		var lp := AudioStreamPlayer.new()
 		lp.stream = st
 		lp.volume_db = -60.0
+		lp.process_mode = Node.PROCESS_MODE_ALWAYS
 		add_child(lp)
 		loops[key] = lp
 	for i in VOICES:
@@ -114,6 +116,15 @@ func _make(seconds: float, f: Callable) -> AudioStreamWAV:
 	return w
 
 # 以下每個函式回傳 [振幅, 新的濾波狀態]。noise 是 -1～1 的白雜訊
+
+# 收金幣：兩聲很快的清脆高音「叮—鈴」（目前沒有播放，使用者要求先移除）
+func _coin(t: float, _dur: float, _noise: float, lp: float) -> Array:
+	var a := sin(TAU * 1568.0 * t) * exp(-t * 40.0)
+	var b := 0.0
+	if t > 0.045: b = sin(TAU * 2349.0 * (t - 0.045)) * exp(-(t - 0.045) * 22.0)
+	return [(a * 0.5 + b * 0.55) * 0.8, lp]
+
+# 揮拳的風聲：悶悶的雜訊，音量先升後降
 
 # 揮拳的風聲：悶悶的雜訊，音量先升後降
 func _whoosh(t: float, dur: float, noise: float, lp: float) -> Array:

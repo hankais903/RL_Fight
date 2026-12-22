@@ -12,7 +12,7 @@ dest_files=["res://.godot/imported/amb_snow.ogg-c2c05b5277d452e3626e1bcaa1ca7fcd
 
 [params]
 
-loop=false
+loop=true
 loop_offset=0
 bpm=0
 beat_count=0

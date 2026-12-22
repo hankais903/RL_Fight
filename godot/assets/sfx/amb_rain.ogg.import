@@ -12,7 +12,7 @@ dest_files=["res://.godot/imported/amb_rain.ogg-32638d3b51196177b9065d929043c5e8
 
 [params]
 
-loop=false
+loop=true
 loop_offset=0
 bpm=0
 beat_count=0

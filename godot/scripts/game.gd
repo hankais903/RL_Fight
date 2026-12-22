@@ -1,9 +1,9 @@
-extends Node3D
-# RL Fight（Godot 4 版）遊戲本體：自動戰鬥、敵人、波次。
-# 主角（HeroRig：骨架修正、材質、腳貼地、飄帶與頭髮物理）和街景打光（Street）都是和動作檢視器共用的。
-# 單位：公尺。舊版 1 單位 ≈ 0.0234 公尺。
+extends SkillBase
 
-const U := 0.0234
+
+
+
+const U: = 0.0234
 const ARENA := 7.0            # 擂台半徑
 const HERO_R := 0.42          # 主角碰撞半徑
 const FALL_FLY := 1.9          # 敵人被打倒時往後飛出去的距離（公尺，約一個人的身高）。倒下動作本身另外還會後退約 1.5 公尺
@@ -15,68 +15,60 @@ const FX_SCALE := 1.7         # 特效整體放大的倍率（鏡頭拉遠之後
 const DAY_LEN := 180.0        # 日夜循環一輪的秒數（三分鐘）
 const JUMPS := [0.06, 0.48, 0.7]   # 按「時段」時依序跳到：白天、黃昏、夜晚
 
-# 敵人種類（數值沿用舊版，速度與體型換算成公尺）。目前外觀是臨時替身
-const ENEMY_TYPES := {
-	"grunt":  {"name": "小嘍囉", "hp": 5.0,  "speed": 58.0,  "dmg": 2.0, "r": 15.0, "color": Color("d9534f"), "mass": 1.0},
-	"runner": {"name": "快腿仔", "hp": 4.0,  "speed": 140.0, "dmg": 2.0, "r": 13.0, "color": Color("f0883e"), "mass": 0.8},
-	"tank":   {"name": "肉盾",   "hp": 24.0, "speed": 44.0,  "dmg": 6.0, "r": 24.0, "color": Color("8e5bd1"), "mass": 3.0},
-}
 
-var street: Plaza
-var sfx: Sfx
-var hero: Node3D
-var anim: AnimationPlayer
+const ENEMY_TYPES: = {
+	"grunt": {"name": "小嘍囉", "hp": 4.5, "speed": 58.0, "dmg": 2.0, "r": 15.0, "color": Color("d9534f"), "mass": 1.0},
+	"runner": {"name": "快腿仔", "hp": 3.6, "speed": 140.0, "dmg": 2.0, "r": 13.0, "color": Color("f0883e"), "mass": 0.8},
+	"tank": {"name": "肉盾", "hp": 24.0, "speed": 44.0, "dmg": 6.0, "r": 24.0, "color": Color("8e5bd1"), "mass": 3.0, "xp": 3},
+
+	"elite": {"name": "精英", "hp": 70.0, "speed": 48.0, "dmg": 8.0, "r": 28.0, "color": Color("8e5bd1"), "mass": 4.0, "xp": 8, "model": "tank", "mul": 1.5},
+	"boss": {"name": "頭目", "hp": 320.0, "speed": 40.0, "dmg": 14.0, "r": 36.0, "color": Color("8e5bd1"), "mass": 8.0, "xp": 30, "model": "tank", "mul": 1.9},
+}
+const MAX_WAVE: = 10
+const HP_GROW: = 1.05
+
 var fix: BodyFix
-var skel: Skeleton3D
-var hips_bone := 0
-var cam: Camera3D
+var hips_bone: = 0
 var hud_top: Label
 var hud_info: Label
 var hud_hp: ProgressBar
 var hud_banner: Label
 var tune: TunePanel
-var fx_root: Node3D
-var gore: Gore
 var gore_btn: Button
-# 發熱與耗電：手機螢幕常是每秒 120 格，照螢幕的速度全畫會讓手機一直滿載、發燙（使用者回報玩久了手機會燙）。
-# 所以畫面最多每秒畫 FPS_CAP 格；「省電」模式再降到 ECO_FPS 格並限制 3D 解析度。遊戲邏輯照常每格更新，只是少畫
-const FPS_CAP := 30.0           # 使用者指定：先一律鎖定每秒 30 格（第一版是 60，省電模式才 30）
-const ECO_FPS := 30.0
-const ECO_RES := 1440          # 省電模式下 3D 畫面高度的上限（像素）
-const POWER_PATH := "user://power.cfg"
-static var eco := false
-var eco_btn: Button
-var draw_acc := 0.0
-var drew := true
 
-var enemies: Array = []
+
+const FPS_CAP := 30.0           # 使用者指定：先一律鎖定每秒 30 格（第一版是 60，省電模式才 30）
+const ECO_FPS: = 30.0
+const ECO_RES := 1440          # 省電模式下 3D 畫面高度的上限（像素）
+const POWER_PATH: = "user://power.cfg"
+static var eco: = false
+var eco_btn: Button
+var draw_acc: = 0.0
+var drew: = true
+
 var bodies: Array = []
-var hp := 100.0
-var max_hp := 100.0
-var base_dmg := 5.0
-var attack_range := 3.5
-var combo_i := 0
+var hp: = 100.0
+var max_hp: = 100.0
+var base_dmg: = 5.0
+var attack_range: = 3.5
+var combo_i: = 0
 var atk = null               # 目前這一擊：{move, target, t, wind, total, hit, finisher}
-var idle_wait := 0.0
-var in_idle := true
-var hero_yaw := 0.0
-var face_yaw := 0.0
-var hitstop := 0.0
-var shake := 0.0
-var shake_dir := Vector2.ZERO
-var wave := 0
-var kills := 0
-var wave_delay := 1.0
+var idle_wait: = 0.0
+var in_idle: = true
+var face_yaw: = 0.0
+var wave: = 0
+var kills: = 0
+var wave_delay: = 1.0
 var spawn_left := 0            # 這一波還沒進場的敵人數
-var spawn_t := 0.0
-# 終結鏡頭：每一波最後一個敵人的最後一拳，鏡頭拉到主角肩膀後面看這一拳打中，全程慢動作，打中時鏡頭震動
+var spawn_t: = 0.0
+
 var cine := 0                  # 0 沒有、1 拉近並蓄力、2 打中後的慢動作、3 拉回原本的鏡頭
 var cine_mix := 0.0            # 鏡頭在「原本的遠鏡頭」(0) 和「肩膀後面」(1) 之間的位置
 var cine_t := 0.0              # 這個階段已經過了幾秒（真實時間，不受慢動作影響）
 var cine_dir := Vector3.FORWARD   # 主角指向那個敵人的方向
 var cine_aim := Vector3.ZERO      # 鏡頭看著的點（敵人的胸口）
 var real_dt := 0.0             # 這一格的真實時間（不受慢動作影響）
-var real_time := 0.0
+var real_time: = 0.0
 var fx_mul := 1.0              # 命中特效的額外倍率（終結鏡頭是近看，特效要縮小才不會蓋住人）
 var cine_count := 0            # 測試用：觸發了幾次
 const CINE_WIND_SCALE := 0.2   # 蓄力時的時間倍率（第一版 0.32，使用者要再慢一點）
@@ -84,10 +76,12 @@ const CINE_HIT_SCALE := 0.08   # 打中瞬間的時間倍率（第一版 0.16）
 const CINE_HIT_HOLD := 0.9     # 打中後最慢的那一段持續幾秒（真實時間）
 const CINE_FALL_SCALE := 0.4   # 之後敵人倒下這一段的時間倍率（全程用最慢的話倒下要十幾秒，太久）
 const CINE_AFTER := 0.3        # 敵人躺平後再停多久才切回原本的鏡頭（遊戲時間）
-# 兩種版本都保留：cine_zoom 開＝鏡頭拉到肩膀後面看到敵人倒下（第二版）；
-# 關＝鏡頭不動，只有最後一擊的慢動作（從出拳起共 CINE_FLAT_TIME 秒真實時間）加鏡頭震動（第三版，目前預設）
-static var cine_zoom := false
+
+
+static var cine_zoom: = false
 const CINE_FLAT_TIME := 2.0    # 不拉近的版本：從打中的瞬間起慢動作幾秒（真實時間）
+const CINE_SHORT: = 0.5
+var cine_len: = 2.0
 const CINE_FLAT_HIT := 0.12    # 不拉近的版本：打中後的時間倍率
 var cine_total := 0.0          # 從觸發開始過了幾秒（真實時間）
 var cine_target = null         # 被終結的那個敵人
@@ -96,42 +90,41 @@ var cine_side := 0.0           # 打中後鏡頭往旁邊移開的程度（0～1
 var cine_game_t := 0.0         # 打中後過了多少遊戲時間（用來判斷敵人躺平了沒）
 var slowmo := 0.0             # 收尾後的短暫慢動作（剩餘秒數）
 var last_hit = null           # 剛被打中的敵人（命中停頓時讓它震動）
-var last_dir := Vector3.ZERO
+var last_dir: = Vector3.ZERO
 var dbg_far := 0.0            # 測試用：主角身體離擂台中心最遠到過哪裡
 var dbg_punches := 0          # 測試用：敵人出了幾拳
 var dbg_hurts := 0            # 測試用：主角被打中幾次
 var dbg_far_punch := 0.0      # 測試用：敵人出拳時離主角最遠的距離（應該不超過攻擊距離）
 var dbg_push := 0.0           # 測試用：敵人被打中後位置被推動的最大距離
-var banner_t := 0.0
-var time := 0.0
-var god := false
-var dead := false
-var dead_t := 0.0
+var banner_t: = 0.0
+var god: = false
+var dead: = false
+var dead_t: = 0.0
 var day_t := 0.06              # 日夜循環目前的位置（0～1）
 var day_run := true            # 時間是否自動前進（測試指定時段時會停住）
-var close_cam := false
+var close_cam: = false
 var zoom_kick := 0.0             # 暴擊、收尾時鏡頭瞬間微微拉近的量（度），很快彈回
-# 畫質自動調整
-var auto_quality := true
-var fps_t := 0.0
-var fps_n := 0
-var fps_now := 60.0
-var warmup := 2.5
+
+var auto_quality: = true
+var fps_t: = 0.0
+var fps_n: = 0
+var fps_now: = 60.0
+var warmup: = 2.5
 
 func _ready() -> void:
 	Engine.time_scale = 1.0        # 上一場如果停在慢動作（例如倒下重來），先恢復正常
 	TunePanel.load_saved()
 	Gore.load_saved()
 	RenderingServer.render_loop_enabled = true
-	var pcf := ConfigFile.new()
+	var pcf: = ConfigFile.new()
 	if pcf.load(POWER_PATH) == OK: eco = bool(pcf.get_value("power", "eco", false))
 	EnemyRig.lod_bias = 0.5      # 效能：遊戲鏡頭很遠，敵人提早換成面數較少的版本（對照過截圖，看不出差別）；動作檢視器是近看，維持原本的
 	sfx = Sfx.new()
 	add_child(sfx)
-	# 街景與打光
+
 	street = Plaza.new()
 	add_child(street)
-	var we := WorldEnvironment.new()
+	var we: = WorldEnvironment.new()
 	we.environment = street.env
 	add_child(we)
 	# 主角
@@ -143,6 +136,8 @@ func _ready() -> void:
 	hips_bone = skel.find_bone("Hips")
 	add_child(hero)
 	street.add_character(hero)
+	_sk_init()
+	BASE_DMG = base_dmg
 	anim.play("idle")
 	# 鏡頭：斜上方俯視
 	cam = Camera3D.new()
@@ -156,6 +151,7 @@ func _ready() -> void:
 	tm.rings = 96
 	tm.ring_segments = 4
 	ring.mesh = tm
+	ring_mesh = tm
 	var rm := StandardMaterial3D.new()
 	rm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	rm.albedo_color = Color(1.0, 0.85, 0.3)
@@ -173,6 +169,9 @@ func _ready() -> void:
 	if eco:
 		street.res_cap = ECO_RES
 		street.set_quality(street.quality)
+	_coins_init()
+	_sk_no_charge()        # 遊戲裡放技能不集氣（測試場維持原本的蓄力，方便看表演）
+	_sk_warmup()
 	_start_gate()
 
 # ---------------- 介面 ----------------
@@ -200,6 +199,27 @@ func _build_hud() -> void:
 	hud_hp.add_theme_stylebox_override("fill", fill)
 	hud_hp.add_theme_stylebox_override("background", bg)
 	root.add_child(hud_hp)
+
+	hud_xp = ProgressBar.new()
+	hud_xp.position = Vector2(24, 58)
+	hud_xp.add_theme_font_size_override("font_size", 1)
+	hud_xp.custom_minimum_size = Vector2(280, 10)
+	hud_xp.size = Vector2(280, 10)
+	hud_xp.show_percentage = false
+	var xfill := StyleBoxFlat.new()
+	xfill.bg_color = Color("ffd23c")
+	xfill.set_corner_radius_all(4)
+	hud_xp.add_theme_stylebox_override("fill", xfill)
+	hud_xp.add_theme_stylebox_override("background", bg)
+	root.add_child(hud_xp)
+
+	hud_skills = Label.new()
+	hud_skills.position = Vector2(24, 106)
+	hud_skills.add_theme_font_size_override("font_size", 22)
+	hud_skills.add_theme_color_override("font_color", Color("ffe9a0"))
+	hud_skills.add_theme_color_override("font_outline_color", Color.BLACK)
+	hud_skills.add_theme_constant_override("outline_size", 6)
+	root.add_child(hud_skills)
 	hud_top = Label.new()
 	hud_top.set_anchors_preset(Control.PRESET_TOP_WIDE)
 	hud_top.position.y = 20
@@ -208,8 +228,20 @@ func _build_hud() -> void:
 	hud_top.add_theme_color_override("font_outline_color", Color.BLACK)
 	hud_top.add_theme_constant_override("outline_size", 8)
 	root.add_child(hud_top)
+	# 金幣數（右上角、波次下面）
+	hud_gold = Label.new()
+	hud_gold.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	hud_gold.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	hud_gold.position = Vector2(-24, 70)
+	hud_gold.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	hud_gold.add_theme_font_size_override("font_size", 34)
+	hud_gold.add_theme_color_override("font_color", Color(1.0, 0.84, 0.3))
+	hud_gold.add_theme_color_override("font_outline_color", Color.BLACK)
+	hud_gold.add_theme_constant_override("outline_size", 8)
+	hud_gold.text = "金幣 0"
+	root.add_child(hud_gold)
 	hud_info = Label.new()
-	hud_info.position = Vector2(24, 62)
+	hud_info.position = Vector2(24, 76)
 	hud_info.add_theme_font_size_override("font_size", 22)
 	hud_info.add_theme_color_override("font_outline_color", Color.BLACK)
 	hud_info.add_theme_constant_override("outline_size", 6)
@@ -232,7 +264,16 @@ func _build_hud() -> void:
 	row.offset_right = -12
 	row.offset_bottom = -12
 	root.add_child(row)
-	# 動作速度調整面板（按「速度」開關）
+	# 技能列：拿到的技能和冷卻時間，在下方按鈕的上面
+	skill_bar = HBoxContainer.new()
+	skill_bar.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	skill_bar.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	skill_bar.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	skill_bar.offset_bottom = -96
+	skill_bar.add_theme_constant_override("separation", 10)
+	skill_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(skill_bar)
+	# 動作速度調整面板（按「速度」開關）''')
 	tune = TunePanel.new()
 	tune.offset_bottom = -94
 	root.add_child(tune)
@@ -325,10 +366,10 @@ func _watch_fps(dt: float) -> void:
 func spawn_enemy(type: String, pos := Vector3.INF) -> void:
 	var T: Dictionary = ENEMY_TYPES[type]
 	var r: float = T.r * U
-	var mul: float = {"runner": 0.97, "tank": 1.25}.get(type, 1.0)     # 體型：小嘍囉 1、快腿仔幾乎一樣、肉盾比較大
-	var rig := EnemyRig.build(type, mul)                 # 小嘍囉用走的、快腿仔用跑的、肉盾有自己的模型和沉重的走路
+	var mul: float = T.get("mul", {"runner": 0.97, "tank": 1.25}.get(type, 1.0))
+	var rig := EnemyRig.build(T.get("model", type), mul)
 	var node: Node3D = rig.node
-	(rig.fix as BodyFix).legs_ik = close_cam or type == "tank"     # 肉盾數量少、體型大，原始動作穿地較深，保留逐腳修正
+	(rig.fix as BodyFix).legs_ik = close_cam or T.mass >= 3.0
 	# （其餘敵人）效能：遠鏡頭下只把整個人抬到地面上，不逐腳修正（近照測試時才開）
 	add_child(node)
 	street.add_character(node, r * 1.5, false)        # 吃角色的光、腳下有接地暗影
@@ -340,30 +381,42 @@ func spawn_enemy(type: String, pos := Vector3.INF) -> void:
 	var anim: AnimationPlayer = rig.anim
 	anim.play(rig.move)
 	anim.seek(randf() * anim.current_animation_length, true)   # 每一隻的腳步錯開，不要整群同手同腳
-	var hp_scale := pow(1.18, wave - 1) if wave > 1 else 1.0
+	var hp_scale := pow(HP_GROW, wave - 1) if wave > 1 else 1.0
 	enemies.append({"type": type, "T": T, "node": node, "anim": anim, "fix": rig.fix, "meshes": rig.meshes, "base": node.scale, "mul": mul, "move": rig.move, "move_speed": rig.move_speed, "pos": pos, "vel": Vector3.ZERO, "r": r,
-		"hp": T.hp * hp_scale, "speed": T.speed * U, "dmg": T.dmg, "mass": T.mass, "flash": 0.0, "stun": 0.0, "atk": 0.6 + randf() * 0.6, "dead": false, "squash": 0.0, "flashing": false, "hit_anim": false, "punch": -1.0, "punched": false})
+		"hp": T.hp * hp_scale, "speed": T.speed * U, "dmg": T.dmg, "mass": T.mass, "flash": 0.0, "stun": 0.0, "atk": 0.6 + randf() * 0.6, "dead": false, "squash": 0.0, "flashing": false, "hit_anim": false, "punch": -1.0, "punched": false,
+
+		"push": null, "frozen": 0.0, "ice": null, "burn": 0.0, "burn_tick": 0.0, "burn_fx": 0.0, "life": 0.0, "ov": null, "xp": T.get("xp", 1)})
 
 func _start_wave() -> void:
 	wave += 1
-	_banner("第 %d 波" % wave)
+	_banner("最後一波！頭目來了" if wave == MAX_WAVE else "第 %d 波" % wave, 1.8 if wave == MAX_WAVE else 1.2)
 	sfx.play("wave", -6.0, 1.0)
-	spawn_left = 18 + wave * 8
+	spawn_left = 14 + wave * 7
 	spawn_t = 0.0
+
+	var extra: Array = {5: ["elite", "elite"], 8: ["elite", "elite", "elite"], 10: ["boss", "elite", "elite"]}.get(wave, [])
+	for k in extra: spawn_enemy(k)
 
 func _update_enemies(dt: float) -> void:
 	var hp3 := hero.position
 	for e in enemies:
 		if e.dead: continue        # 這一格剛被打倒的交給 _update_bodies 處理
-		var pos: Vector3 = e.pos
 		e.flash = maxf(0.0, e.flash - dt)
 		e.stun = maxf(0.0, e.stun - dt)
+
+		var ov: Material = EnemyRig.flash_mat if e.flash > 0.0 else _sk_overlay(e)
+		if ov != e.ov:
+			e.ov = ov
+			for m in e.meshes: (m as MeshInstance3D).material_overlay = ov
+		# 技能的狀態：震退滑行、燒傷、凍住（凍住或剛被燒死就不行動）
+		if _sk_status(e, dt): continue
+		var pos: Vector3 = e.pos
 		pos += e.vel * dt
 		e.vel *= maxf(0.0, 1.0 - dt * 6.0)
 		var to := hp3 - pos
 		to.y = 0
 		var d := to.length()
-		var reach: float = e.r + HERO_R + 0.1
+		var reach: float = maxf(e.r + HERO_R + 0.1, _guard_reach(e))
 		var ea: AnimationPlayer = e.anim
 		if e.stun > 0.0:
 			e.punch = -1.0             # 被打中：出到一半的拳被打斷
@@ -372,7 +425,9 @@ func _update_enemies(dt: float) -> void:
 			e.punch += dt
 			if not e.punched and e.punch >= (EnemyRig.PUNCH_IMPACT - EnemyRig.PUNCH_ENTER) / 30.0 / EnemyRig.PUNCH_SPEED:
 				e.punched = true
-				if d < reach + 0.5: _hurt(e.dmg)      # 主角已經離開的話就揮空
+				if d < reach + 0.5:                   # 主角已經離開的話就揮空
+					if shield_t > 0.0: _enemy_punch_lands(e)      # 金鐘罩開著：打在罩子上被反震
+					else: _hurt(e.dmg)
 			if e.punch >= (EnemyRig.PUNCH_END - EnemyRig.PUNCH_ENTER) / 30.0 / EnemyRig.PUNCH_SPEED:
 				e.punch = -1.0
 				e.atk = 0.5 + randf() * 0.3            # 收拳後停一下再出下一拳
@@ -393,6 +448,8 @@ func _update_enemies(dt: float) -> void:
 				ea.seek(EnemyRig.PUNCH_ENTER / 30.0, true)
 				sfx.play("whoosh", -14.0, 0.85)
 		e.pos = pos
+		_guard_keep(e, dt)
+		pos = e.pos
 		var node: Node3D = e.node
 		node.position = pos
 		if d > 0.01: node.rotation.y = lerp_angle(node.rotation.y, atan2(to.x, to.z), minf(1.0, dt * 10.0))
@@ -405,7 +462,7 @@ func _update_enemies(dt: float) -> void:
 		if e.stun > 0.0:
 			pass      # 受擊動作在 _damage() 裡開始播
 		else:
-			if e.hit_anim:
+			if e.hit_anim or anim.current_animation == "hit":
 				e.hit_anim = false
 				anim.play(e.move, 0.2)
 			if e.punch >= 0.0:
@@ -416,11 +473,6 @@ func _update_enemies(dt: float) -> void:
 			else:
 				# 站在主角面前等下一拳：停在出拳動作收回來的備戰姿勢（剛走到的話先把腳步停住）
 				if anim.current_animation == e.move: anim.speed_scale = 0.0
-		# 被打中的白色閃光：疊一層發亮的材質
-		var want: bool = e.flash > 0.0
-		if want != e.flashing:
-			e.flashing = want
-			for m in e.meshes: (m as MeshInstance3D).material_overlay = EnemyRig.flash_mat if want else null
 	# 敵人之間互相推開，不要疊在一起
 	for i in enemies.size():
 		for j in range(i + 1, enemies.size()):
@@ -459,18 +511,20 @@ const HIT_FEEL := [
 
 func _damage(e: Dictionary, amount: float, dir: Vector3, kb: float, level: int, main := true) -> void:
 	var f: Array = HIT_FEEL[level]
+	amount = _amp(e, amount)          # 被戰吼凍住的敵人受到的傷害加倍
 	e.hp -= amount
 	e.flash = 0.11
 	e.stun = 0.4 if level >= 2 else 0.24
 	e.squash = f[5]
-	# 受擊動作：從頭播，速度加快到跟僵直時間差不多長
+	# 受擊動作：從頭播，速度加快到跟僵直時間差不多長（凍住的不動）
 	var ea: AnimationPlayer = e.anim
-	ea.speed_scale = 1.0
-	ea.play("hit", 0.05, 2.4)
-	ea.seek(0.12, true)
-	e.hit_anim = true
+	if e.frozen <= 0.0:
+		ea.speed_scale = 1.0
+		ea.play("hit", 0.05, 2.4)
+		ea.seek(0.12, true)
+		e.hit_anim = true
 	e.vel += dir * kb / e.mass
-	var at: Vector3 = e.pos + Vector3(0, e.r * 2.6, 0) - dir * e.r
+	var at: Vector3 = _strike_point(e, dir) if main else e.pos + Vector3(0, e.r * 2.6, 0) - dir * e.r
 	_impact_fx(at, dir, level if main else 0)
 	# 噴血（血腥表現開著才有）：越重的一擊噴越多、越遠；打倒的那一下再多一些
 	gore.burst(at, dir, [10, 14, 22, 32][level] + (16 if e.hp <= 0.0 else 0), [1.0, 1.1, 1.3, 1.6][level])
@@ -484,24 +538,210 @@ func _damage(e: Dictionary, amount: float, dir: Vector3, kb: float, level: int, 
 		last_dir = dir
 		sfx.play(["hit", "heavy", "crit", "boom"][level], [-2.0, -1.0, 0.0, 1.0][level])
 		if level == 3: slowmo = 0.22
-	if e.hp <= 0.0 and not e.dead:
-		e.dead = true
-		kills += 1
-		sfx.play("fall", -10.0)
-		for m in e.meshes: (m as MeshInstance3D).material_overlay = null
+	if e.hp <= 0.0 and not e.dead: _sk_kill(e, dir, FALL_FLY)
+
+
+func _sk_kill(e: Dictionary, dir: Vector3, far: float) -> void:
+	if e.dead: return
+	e.dead = true
+	e.burn = 0.0
+	kills += 1
+	last_kills += 1
+	if e.ice != null: _thaw(e)
+	sfx.play("fall", -10.0)
+	for m in e.meshes: (m as MeshInstance3D).material_overlay = null
 		# 倒下：原地播被打倒的動作（往後倒、躺平），不再整隻飛出去。腳貼地在躺下時要關掉
-		(e.node as Node3D).scale = e.base
-		(e.fix as BodyFix).foot_ik = false
-		(e.node as Node3D).set_meta("down", true)      # 倒下了：腳下的接地暗影拿掉
-		ea.speed_scale = 1.0
-		ea.play("fall", 0.08, EnemyRig.FALL_SPEED)
-		ea.seek(EnemyRig.FALL_ENTER / 30.0, true)
-		bodies.append({"base": e.base, "node": e.node, "life": 2.6, "t": 0.0, "from": e.pos, "dir": Vector3(dir.x, 0, dir.z).normalized(), "dist": FALL_FLY})
+	var node: Node3D = e.node
+	node.scale = e.base
+	(e.fix as BodyFix).foot_ik = false
+	node.set_meta("down", true)
+	var d2 := Vector3(dir.x, 0, dir.z)
+	d2 = d2.normalized() if d2.length() > 0.01 else Vector3.FORWARD
+	node.rotation.y = atan2(-d2.x, -d2.z)
+	var ea: AnimationPlayer = e.anim
+	ea.speed_scale = 1.0
+	ea.play("fall", 0.08, EnemyRig.FALL_SPEED)
+	ea.seek(EnemyRig.FALL_ENTER / 30.0, true)
+	bodies.append({"base": e.base, "node": node, "life": 2.6, "t": 0.0, "from": e.pos, "dir": d2, "dist": far, "e": e})
+	hp = minf(max_hp, hp + heal_kill)
+	_gain_xp(int(e.xp))
+	_drop_coins(e.pos, 2 + int(e.xp))
+
+# ---------------- 金幣：敵人倒下噴出來、落地彈一下，再被吸到主角身上 ----------------
+const COIN_MAX := 240            # 同時存在的金幣上限（超過就把最舊的直接收進來）
+const COIN_GRAV := 18.0
+const COIN_R := 0.11
+const COIN_WAIT := 0.55          # 落地後停多久才開始被吸（再加一點隨機）
+var coins: Array = []            # {pos, vel, t, wait, fly, spin, ang}
+var coin_mm: MultiMeshInstance3D
+var streak_mm: MultiMeshInstance3D   # 被吸過去時的速度線
+var coin_warm := 6               # 開局前幾格保留藏在地下的那一枚金幣和速度線，讓材質先編好
+var gold := 0
+var hud_gold: Label
+var gold_pop := 0.0              # 右上角金幣數跳一下
+var coin_snd_t := 0.0            # 收集音效的節流
+var coin_combo := 0              # 連續收到幾枚（音高一枚比一枚高）
+var coin_combo_t := 0.0
+
+func _coins_init() -> void:
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = COIN_R
+	mesh.bottom_radius = COIN_R
+	mesh.height = 0.04
+	mesh.radial_segments = 16
+	mesh.rings = 1
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(1.0, 0.76, 0.22)
+	mat.metallic = 0.8
+	mat.roughness = 0.28
+	mat.emission_enabled = true
+	mat.emission = Color(1.0, 0.7, 0.15)
+	mat.emission_energy_multiplier = 0.55      # 遠鏡頭下也看得出是亮亮的金色
+	mesh.material = mat
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = mesh
+	mm.instance_count = COIN_MAX
+	mm.visible_instance_count = 1
+	mm.set_instance_transform(0, Transform3D(Basis(), Vector3(0, -1, 0)))   # 開局先藏一枚在地下，材質先編好
+	coin_mm = MultiMeshInstance3D.new()
+	coin_mm.multimesh = mm
+	coin_mm.custom_aabb = AABB(Vector3(-40, -2, -40), Vector3(80, 30, 80))
+	coin_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	fx_root.add_child(coin_mm)
+	# 速度線：每枚飛行中的金幣後面拖一根，越快越長
+	var sm := ShaderMaterial.new()
+	sm.shader = load("res://shaders/coin_streak.gdshader")
+	var sb := BoxMesh.new()
+	sb.size = Vector3.ONE
+	sb.material = sm
+	var mm2 := MultiMesh.new()
+	mm2.transform_format = MultiMesh.TRANSFORM_3D
+	mm2.mesh = sb
+	mm2.instance_count = COIN_MAX
+	mm2.visible_instance_count = 1
+	mm2.set_instance_transform(0, Transform3D(Basis().scaled(Vector3(0.05, 0.05, 0.5)), Vector3(0, -1, 0)))   # 開局先畫一根在地下，著色器先編好
+	streak_mm = MultiMeshInstance3D.new()
+	streak_mm.multimesh = mm2
+	streak_mm.custom_aabb = AABB(Vector3(-40, -2, -40), Vector3(80, 30, 80))
+	streak_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	fx_root.add_child(streak_mm)
+
+func _drop_coins(at: Vector3, n: int) -> void:
+	n = mini(n, 24)
+	for i in n:
+		if coins.size() >= COIN_MAX: _collect_coin(0, false)
+		var a := randf() * TAU
+		var sp := randf_range(1.2, 3.2)
+		coins.append({"pos": at + Vector3(0, 1.1, 0), "vel": Vector3(cos(a) * sp, randf_range(4.5, 7.0), sin(a) * sp),
+			"t": 0.0, "wait": COIN_WAIT + randf_range(0.0, 0.35) + i * 0.025, "fly": false,
+			"spin": randf_range(10.0, 16.0) * (1.0 if randf() < 0.5 else -1.0), "ang": randf() * TAU, "ft": 0.0})
+
+func _coin_target() -> Vector3:
+	return hero.position + Vector3(0, 1.05, 0)
+
+func _collect_coin(i: int, fx: bool) -> void:
+	coins.remove_at(i)
+	gold += 1
+	gold_pop = 1.0
+	if not fx: return
+	coin_combo = mini(coin_combo + 1, 16)
+	coin_combo_t = 0.6
+
+
+func _update_coins(dt: float) -> void:
+	coin_snd_t -= dt
+	coin_combo_t -= dt
+	if coin_combo_t <= 0.0: coin_combo = 0
+	var target := _coin_target()
+	var i := coins.size() - 1
+	while i >= 0:
+		var c: Dictionary = coins[i]
+		c.t += dt
+		c.ang += (c.spin as float) * dt
+		var p: Vector3 = c.pos
+		var v: Vector3 = c.vel
+		if not c.fly:
+			# 噴出來：拋物線，落地彈兩下就停
+			v.y -= COIN_GRAV * dt
+			p += v * dt
+			if p.y < COIN_R:
+				p.y = COIN_R
+				if v.y < -1.5:
+					v.y = -v.y * 0.38
+					v.x *= 0.55
+					v.z *= 0.55
+				else:
+					v = Vector3.ZERO
+			if c.t >= c.wait:
+				c.fly = true
+				v = Vector3(v.x, maxf(v.y, 0.0) + 3.5, v.z)     # 被吸之前先往上跳一下
+		else:
+			# 被吸過去：速度越來越快、方向越來越準
+			c.ft += dt
+			var to := target - p
+			var d := to.length()
+			if d < 0.35 + (v.length() * dt):
+				_collect_coin(i, true)
+				i -= 1
+				continue
+			var want := to / d * minf(26.0, 5.0 + (c.ft as float) * 40.0)
+			v = v.lerp(want, 1.0 - exp(-dt * (5.0 + (c.ft as float) * 20.0)))
+			p += v * dt
+		c.pos = p
+		c.vel = v
+		i -= 1
+	if coin_warm > 0:
+		coin_warm -= 1
+		return
+	# 畫出來：金幣立著轉（圓柱的軸放平、繞垂直軸轉），被吸的時候越靠近越小
+	var mm := coin_mm.multimesh
+	var n := mini(coins.size(), COIN_MAX)
+	for k in n:
+		var c: Dictionary = coins[k]
+		var sc := 1.0
+		if c.fly: sc = clampf((c.pos as Vector3).distance_to(target) / 1.2, 0.45, 1.0)
+		var b := Basis(Vector3.UP, c.ang as float) * Basis(Vector3.RIGHT, PI * 0.5)
+		mm.set_instance_transform(k, Transform3D(b.scaled(Vector3.ONE * sc), c.pos))
+	mm.visible_instance_count = n
+	# 速度線：跟著速度方向、頭貼著金幣往後拖，長度跟速度成正比
+	var mm2 := streak_mm.multimesh
+	var ns := 0
+	for k in n:
+		var c: Dictionary = coins[k]
+		if not c.fly: continue
+		var v: Vector3 = c.vel
+		var sp := v.length()
+		if sp < 4.0: continue
+		var dirv := v / sp
+		var ln := clampf((sp - 4.0) * 0.07, 0.0, 1.5)
+		var up := Vector3.UP if absf(dirv.y) < 0.95 else Vector3.RIGHT
+		var b := Basis.looking_at(-dirv, up)       # 方塊的 +Z 朝飛行方向
+		b = Basis(b.x * 0.045, b.y * 0.045, b.z * ln)
+		mm2.set_instance_transform(ns, Transform3D(b, (c.pos as Vector3) - dirv * ln * 0.5))
+		ns += 1
+	mm2.visible_instance_count = ns
+	# 右上角數字
+	gold_pop = maxf(0.0, gold_pop - dt * 5.0)
+	var gt := "金幣 %d" % gold
+	if hud_gold.text != gt: hud_gold.text = gt
+	hud_gold.pivot_offset = hud_gold.size * Vector2(1.0, 0.5)
+	hud_gold.scale = Vector2.ONE * (1.0 + gold_pop * 0.18)
+
+func _sk_number(pos: Vector3, amount: float) -> void:
+	_number(pos, amount, false)
 
 func _update_bodies(dt: float) -> void:
 	for b in bodies:
 		var n: Node3D = b.node
 		b.life -= dt
+
+		if b.t == 0.0 and b.e.push != null:
+			var mv: Vector3 = (b.e.push.to as Vector3) - (b.from as Vector3)
+			mv.y = 0
+			if mv.length() > 0.05:
+				b.dir = mv.normalized()
+				b.dist = mv.length()
 		# 被打倒的那一下往後飛出去約一個人的距離（使用者要求）：前半秒順著被打的方向滑出去、帶一點離地的弧度，
 		# 同時照常播倒下的動作，落地後就躺在那裡
 		b.t += dt
@@ -509,7 +749,7 @@ func _update_bodies(dt: float) -> void:
 		var hop: float = sin(PI * minf(1.0, b.t / (FALL_FLY_TIME * 0.8))) * 0.2
 		var at: Vector3 = (b.from as Vector3) + (b.dir as Vector3) * (b.dist as float) * k
 		n.position = Vector3(at.x, hop, at.z)
-		# 躺一會兒之後沉進地面消失
+		# 躺一會兒之後沉進地面消失''',1)
 		if b.life < 0.6: n.position.y = -(0.6 - b.life) / 0.6 * 0.5
 		if b.life <= 0.0: n.queue_free()
 	bodies = bodies.filter(func(b): return b.life > 0.0)
@@ -524,70 +764,9 @@ func _fx_mat(c: Color) -> StandardMaterial3D:
 
 # 命中特效：閃光 ＋ 順著出拳方向噴出去的光條；暴擊和收尾再加一圈地面震波
 func _impact_fx(pos: Vector3, dir: Vector3, level: int) -> void:
-	var f: Array = HIT_FEEL[level]
-	var size: float = f[4] * FX_SCALE * fx_mul
-	var col := Color(1.0, 0.82, 0.3) if level >= 2 else Color(1.0, 0.95, 0.82)
-	# 閃光
-	var flash := MeshInstance3D.new()
-	var sm := SphereMesh.new()
-	sm.radius = 0.5
-	sm.height = 1.0
-	flash.mesh = sm
-	var fm := _fx_mat(col)
-	flash.material_override = fm
-	flash.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	flash.position = pos
-	flash.scale = Vector3.ONE * size * 0.45
-	fx_root.add_child(flash)
-	var tw := create_tween()
-	tw.set_parallel(true)
-	tw.tween_property(flash, "scale", Vector3.ONE * size, 0.11).set_ease(Tween.EASE_OUT)
-	tw.tween_property(fm, "albedo_color:a", 0.0, 0.13)
-	tw.chain().tween_callback(flash.queue_free)
-	# 光條：細長的亮條朝出拳方向散開飛出去
-	for i in int(f[3]):
-		var d := (dir + Vector3(randf_range(-0.6, 0.6), randf_range(-0.15, 0.7), randf_range(-0.6, 0.6))).normalized()
-		var st := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = Vector3(0.07, 0.07, 1.0)
-		st.mesh = bm
-		var m2 := _fx_mat(col if i % 2 == 0 else Color.WHITE)
-		st.material_override = m2
-		st.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		fx_root.add_child(st)
-		st.look_at_from_position(pos + d * 0.15, pos + d * 2.0, Vector3.UP if absf(d.y) < 0.95 else Vector3.RIGHT)
-		var length: float = randf_range(0.35, 0.7) * (0.8 + size)
-		st.scale = Vector3(1, 1, length)
-		var t2 := create_tween()
-		t2.set_parallel(true)
-		t2.tween_property(st, "position", pos + d * randf_range(0.9, 1.7) * (0.7 + size), 0.16).set_ease(Tween.EASE_OUT)
-		t2.tween_property(st, "scale", Vector3(1, 1, 0.05), 0.16)
-		t2.tween_property(m2, "albedo_color:a", 0.0, 0.16)
-		t2.chain().tween_callback(st.queue_free)
-	# 地面震波：暴擊和收尾才有
-	if level >= 2:
-		var ring := MeshInstance3D.new()
-		var tm := TorusMesh.new()
-		tm.inner_radius = 0.86
-		tm.outer_radius = 1.0
-		tm.rings = 40
-		tm.ring_segments = 4
-		ring.mesh = tm
-		var rm := _fx_mat(col)
-		ring.material_override = rm
-		ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		ring.position = Vector3(pos.x, 0.03, pos.z)
-		ring.scale = Vector3(0.3, 0.05, 0.3)
-		fx_root.add_child(ring)
-		var r_end := 2.4 if level == 2 else 4.2
-		var t3 := create_tween()
-		t3.set_parallel(true)
-		t3.tween_property(ring, "scale", Vector3(r_end, 0.05, r_end), 0.28).set_ease(Tween.EASE_OUT)
-		t3.tween_property(rm, "albedo_color:a", 0.0, 0.28)
-		t3.chain().tween_callback(ring.queue_free)
+	# 打擊特效：照使用者給的參考動圖重做（爆亮＋大量火花線＋重擊光暈＋暴擊火焰環＋收尾墨線），見 SkillBase._hit_burst()
+	_hit_burst(pos, dir, level, SPARK_COL, fx_mul * FX_SCALE)
 
-# 傷害數字：往上跳一下再淡出；暴擊是黃色大字
-var num_font: Font = null
 func _number(pos: Vector3, amount: float, big: bool) -> void:
 	if num_font == null: num_font = load("res://assets/fonts/NotoSansTC.ttf")
 	var lb := Label3D.new()
@@ -614,7 +793,7 @@ func _number(pos: Vector3, amount: float, big: bool) -> void:
 func _zone_enemies() -> Array:
 	var out: Array = []
 	for e in enemies:
-		if e.dead: continue
+		if e.dead: continue        # 這一格剛被打倒的交給 _update_bodies 處理
 		var dc := Vector2(e.pos.x, e.pos.z).length() - (e.r as float)
 		var dh := (e.pos as Vector3).distance_to(hero.position) - (e.r as float)
 		if dc <= attack_range or dh < HERO_R + 0.9: out.append(e)
@@ -642,7 +821,7 @@ func _launch(zone: Array) -> void:
 	anim.seek(HeroRig.MOVES[move][4] / 30.0, true)
 	# 揮拳和踢腿的風聲不同
 	sfx.play("whoosh_kick" if move in ["round", "side", "fly"] else "whoosh", -7.0)
-	atk = {"move": move, "target": target, "t": 0.0, "wind": tm[0], "total": tm[1], "hit": false, "finisher": finisher}
+	atk = {"move": move, "target": target, "t": 0.0, "wind": tm[0] / atk_speed, "total": tm[1] / atk_speed, "hit": false, "finisher": finisher}
 	if last:
 		cine = 1
 		cine_target = target
@@ -652,6 +831,8 @@ func _launch(zone: Array) -> void:
 		cine_total = 0.0
 		cine_t = 0.0
 		cine_count += 1
+
+		cine_len = CINE_FLAT_TIME if (wave >= MAX_WAVE or int(target.xp) >= 8) else CINE_SHORT
 		atk["last"] = true
 		if cine_zoom: Engine.time_scale = CINE_WIND_SCALE      # 不拉近的版本要到打中的瞬間才開始慢動作
 		if not OS.get_cmdline_user_args().is_empty(): print("終結鏡頭觸發：遊戲時間 %.2f 秒，招式 %s" % [time, move])
@@ -696,7 +877,7 @@ func _update_combat(dt: float) -> void:
 		atk.t += dt
 		if not atk.hit and atk.t >= atk.wind:
 			atk.hit = true
-			var crit := randf() < 0.14
+			var crit := randf() < crit_chance
 			var dir := to / d
 			var dmg := base_dmg * (3.0 if atk.finisher else 1.0) * (2.0 if crit else 1.0)
 			var level := 3 if atk.finisher else (2 if crit else (1 if tg.mass >= 2.0 else 0))
@@ -739,6 +920,7 @@ func _keep_in_ring() -> void:
 		hero.position -= push
 
 func _process(delta: float) -> void:
+	frame_us = Time.get_ticks_usec()
 	real_dt = minf(0.1, delta / maxf(0.05, Engine.time_scale))     # 慢動作時換算回真實時間
 	real_time += real_dt
 	_limit_draw()
@@ -752,7 +934,15 @@ func _process(delta: float) -> void:
 	sfx.loop_volume("snow", lerpf(-60.0, -14.0, street.snow_now))
 	var dt := minf(delta, 1.0 / 30.0)
 	time += dt
-	# 收尾後的短暫慢動作
+	# 收尾後的短暫慢動作（剩餘秒數）
+	zoom = maxf(0.0, zoom - real_dt * 14.0)
+	if cine == 0:
+		if slow_t > 0.0 and hitstop <= 0.0:
+			slow_t -= real_dt
+			Engine.time_scale = 0.3
+		elif Engine.time_scale != 1.0 and hitstop <= 0.0:
+			Engine.time_scale = minf(1.0, Engine.time_scale + real_dt * 5.0)
+	# 收尾後的短暫慢動作（剩餘秒數）
 	var slow := 1.0
 	if slowmo > 0.0 and hitstop <= 0.0:
 		slowmo -= delta
@@ -767,15 +957,45 @@ func _process(delta: float) -> void:
 			(last_hit.node as Node3D).position = (last_hit.pos as Vector3) + last_dir * sin(time * 95.0) * 0.07
 		_update_camera(dt)
 		return
-	_update_combat(dt)
-	# 出招中依階段調整播放速度；待機是原速
-	anim.speed_scale = slow * (HeroRig.IDLE_SPEED if atk == null else (HeroRig.RECOVER_SPEED if atk.hit else HeroRig.WIND_SPEED))
-	_update_enemies(dt)
+	# 連打：時間到就出下一拳，左右輪流
+	var was_cast: bool = cast != null
+	var hs0 := hitstop
+	var sl0 := slow_t
+	_sk_tick(dt, real_dt)
+
+
+	var big: bool = cast != null and cast.skill in ["palm", "ult"]
+	if not big:
+		if hitstop > hs0: hitstop = maxf(hs0, minf(hitstop, 0.03))
+		if slow_t > sl0: slow_t = sl0
+	if cast == null:
+		if was_cast:
+			# 技能放完：接回普通連段
+			face_yaw = hero_yaw
+			in_idle = false
+			sk_gap = SKILL_GAP
+		elif not dead and not won: _auto_cast(dt)
+	if cast == null:
+		_update_combat(dt)
+		# 出招中依階段調整播放速度；待機是原速
+		anim.speed_scale = slow * (HeroRig.IDLE_SPEED if atk == null else (HeroRig.RECOVER_SPEED if atk.hit else HeroRig.WIND_SPEED) * atk_speed)
+	else:
+		fix.foot_lock = false
+		_keep_in_ring()
+	if not time_stop: _update_enemies(dt)
 	_update_bodies(dt)
+	_update_coins(dt)
 	enemies = enemies.filter(func(e): return not e.dead)
+
+	if pending_lv > 0 and cast == null and cine == 0 and not dead: _level_up()
 	if dead:
 		dead_t -= dt
 		if dead_t <= 0.0: get_tree().reload_current_scene()
+	elif won:
+		win_t -= real_dt
+		if win_t <= 0.0: get_tree().reload_current_scene()
+	elif time_stop:
+		pass
 	elif spawn_left > 0:
 		# 這一波的敵人分批進場
 		spawn_t -= dt
@@ -785,19 +1005,32 @@ func _process(delta: float) -> void:
 			var roll := randf()
 			spawn_enemy("tank" if roll < 0.1 and wave >= 2 else ("runner" if roll < 0.3 else "grunt"))
 	elif enemies.is_empty():
-		wave_delay -= dt
-		if wave_delay <= 0.0:
-			wave_delay = 2.0
-			_start_wave()
+		if wave >= MAX_WAVE:
+
+			won = true
+			win_t = 6.0
+			_banner("過關！擊倒 %d" % kills, 99.0)
+			sfx.play("wave", -4.0, 1.3)
+		else:
+			wave_delay -= dt
+			if wave_delay <= 0.0:
+				wave_delay = 2.0
+				_start_wave()
 	# 測試用的量測
+	if spikes:
+		var ms := (Time.get_ticks_usec() - frame_us) / 1000.0
+		if ms > 12.0: print("　慢的一格 %.1f 毫秒（技能：%s）時間 %.1f 敵人 %d 等級 %d" % [ms, cast.skill if cast != null else "無", time, enemies.size(), level])
 	var hw: Vector3 = skel.global_transform * skel.get_bone_pose_position(hips_bone)
 	dbg_far = maxf(dbg_far, Vector2(hw.x, hw.z).length())
 	for e in enemies: dbg_push = maxf(dbg_push, (e.vel as Vector3).length())
 	_update_camera(dt)
 	hud_hp.max_value = max_hp
 	hud_hp.value = hp
-	# 效能：文字有變才重設（每格都設會讓文字重新排版）
-	var top := "第 1 章　第 %d 波　擊倒 %d" % [wave, kills]
+	hud_xp.max_value = _xp_need()
+	hud_xp.value = xp
+	_update_skill_bar(real_dt)
+
+	var top := "第 %d／%d 波　擊倒 %d" % [wave, MAX_WAVE, kills]
 	if hud_top.text != top: hud_top.text = top
 	var info := "版本 %d　%s・%s　每秒 %d 格　畫質：%s%s" % [HeroRig.BUILD, street.phase_name(), street.weather_name(), roundi(fps_now), Street.QUALITY_NAMES[street.quality], "（自動）" if auto_quality else ""]
 	if hud_info.text != info: hud_info.text = info
@@ -822,7 +1055,7 @@ func _update_camera(dt: float) -> void:
 		var far_pos := Vector3(o.x, 23.5, 19.0 + o.y)
 		var far_aim := Vector3(0, 0, 0.6)
 		if cine_mix <= 0.0:
-			cam.fov = 40.0 - zoom_kick
+			cam.fov = 40.0 - zoom_kick - zoom
 			cam.position = far_pos
 			cam.look_at(far_aim)
 		else:
@@ -849,7 +1082,7 @@ func _update_cine() -> void:
 	if not cine_zoom:
 		# 不拉近的版本：鏡頭留在原位，慢動作從出拳起算滿 CINE_FLAT_TIME 秒就恢復
 		cine_mix = 0.0
-		if cine != 3 and (cine_total >= CINE_FLAT_TIME or (cine == 1 and atk == null)):
+		if cine != 3 and (cine_total >= cine_len or (cine == 1 and atk == null)):
 			cine = 3
 		if cine == 3:
 			Engine.time_scale = move_toward(Engine.time_scale, 1.0, rdt * 4.0)
@@ -884,18 +1117,448 @@ func _update_cine() -> void:
 			cine = 0
 			Engine.time_scale = 1.0
 
-# ---------------- 測試用：命令列參數 ----------------
-# 例：godot --path . res://main.tscn -- --spawn=40 --god --shots=3,6　（--close 主角近照、--tod=dusk 指定時段）
+
+
+
+const SKILL_GAP := 0.7
+const MAX_SKILLS := 5
+const MAX_LV := 5
+
+const SKILL_INFO := {
+	"quake": ["震地", "震開身邊一圈敵人", 6.0],
+	"pierce": ["穿透拳", "一拳貫穿整排敵人", 5.0],
+	"flurry": ["連環拳", "連打面前的敵人再轟飛", 7.0],
+	"roar": ["戰吼", "凍住周圍的敵人，受傷加倍", 11.0],
+	"chain": ["雷鏈", "電流在敵人之間連跳", 5.5],
+	"flame": ["烈焰掌", "噴出火牆，持續燒傷", 7.0],
+	"guard": ["金鐘罩", "護體並反震出拳的敵人", 13.0],
+	"clone": ["分身", "分出殘影一起打", 15.0],
+	"palm": ["天降掌", "巨掌拍向敵人最密的地方", 10.0],
+	"ult": ["瞬影千擊", "打遍全場後一起爆開", 35.0],
+}
+
+const SKILL_UP := {
+	"quake": [["dmg", 1.3, 0.0], ["range", 1.0, 0.35]],
+	"pierce": [["p_dmg", 1.0, 0.2], ["p_len", 1.0, 1.0]],
+	"flurry": [["f_hits", 1.0, 2.0], ["f_fin", 1.0, 0.5]],
+	"roar": [["s_time", 1.0, 0.5], ["s_range", 1.0, 0.4]],
+	"chain": [["c_jumps", 1.0, 2.0], ["c_dmg", 1.2, 0.0]],
+	"flame": [["fl_burn", 1.0, 1.0], ["fl_len", 1.0, 0.5]],
+	"guard": [["g_time", 1.0, 1.0], ["g_ref", 1.0, 0.5]],
+	"clone": [["cl_n", 1.0, 1.0], ["cl_time", 1.0, 1.0]],
+	"palm": [["pm_dmg", 1.3, 0.0], ["pm_r", 1.0, 0.3]],
+	"ult": [["u_dmg", 1.3, 0.0], ["u_r", 1.0, 0.5]],
+}
+
+const PASSIVE_INFO := {
+	"iron": ["鐵拳", "出拳和技能的傷害提高兩成"],
+	"quick": ["快手", "出拳速度提高"],
+	"vital": ["要害", "暴擊機率提高"],
+	"thick": ["厚皮", "血量上限提高，並回滿血"],
+	"reach": ["長臂", "攻擊圈變大，打得到更遠"],
+	"breath": ["調息", "每打倒一個敵人回一點血"],
+}
+var skills := {}
+var passives := {}
+var cds := {}
+var sk_gap := 2.0
+var level := 1
+var xp := 0
+var pending_lv := 0
+var atk_speed := 1.0
+var crit_chance := 0.14
+var heal_kill := 0.0
+var won := false
+var win_t := 0.0
+var auto_pick := false
+var spikes := false
+var frame_us := 0
+var ring_mesh: TorusMesh = null
+var hud_xp: ProgressBar
+var hud_skills: Label
+
+# 這一招目前的冷卻秒數（每升一級少一成）
+func _cd_max(id: String) -> float:
+	return (SKILL_INFO[id][2] as float) * pow(0.9, int(skills.get(id, 1)) - 1)
+
+# ---------------- 技能列：畫面下方顯示每招的冷卻 ----------------
+# 每招一格：招式名稱與等級；冷卻中從上往下蓋一層暗色（剩越多蓋越多）並顯示剩幾秒；好了就亮框；正在放的那招框變白
+const SKILL_COL := {"quake": Color(1.0, 0.7, 0.25), "pierce": Color(1.0, 0.62, 0.15), "flurry": Color(1.0, 0.25, 0.18), "roar": Color(0.45, 0.8, 1.0), "chain": Color(0.3, 1.0, 0.45), "flame": Color(1.0, 0.5, 0.12), "guard": Color(1.0, 0.82, 0.3), "clone": Color(0.72, 0.5, 1.0), "palm": Color(1.0, 0.85, 0.35), "ult": Color(0.75, 0.92, 1.0)}
+var skill_bar: HBoxContainer
+var skill_ui := {}   # 技能 → {box, style, shade, cd, name}
+
+var skill_bar_t := 0.0           # 技能列動畫用的時間
+var want_t := 0.0                # 「等時機」的判斷每 0.25 秒更新一次就好
+const SLOT_W := 128.0
+const SLOT_H := 96.0
+const SLOT_R := 12.0
+var slot_path := PackedVector2Array()   # 格子外框（圓角矩形）的一圈點，繞圈亮光沿著它跑
+var slot_len := PackedFloat32Array()    # 每個點的累計長度
+
+func _skill_slot(id: String) -> void:
+	if slot_path.is_empty(): _slot_path_build()
+	var box := Panel.new()
+	box.custom_minimum_size = Vector2(SLOT_W, SLOT_H)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var st := StyleBoxFlat.new()
+	st.bg_color = Color(0.06, 0.06, 0.09, 0.78)
+	st.set_border_width_all(4)
+	st.set_corner_radius_all(int(SLOT_R))
+	box.add_theme_stylebox_override("panel", st)
+	# 自己畫的一層：冷卻的繞圈暗色遮罩、施放中的繞圈亮光
+	var fx := Control.new()
+	fx.set_anchors_preset(Control.PRESET_FULL_RECT)
+	fx.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fx.draw.connect(_draw_slot.bind(id))
+	box.add_child(fx)
+	var nm := Label.new()
+	nm.set_anchors_preset(Control.PRESET_FULL_RECT)
+	nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	nm.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+	nm.offset_top = 6
+	nm.add_theme_font_size_override("font_size", 26)
+	nm.add_theme_color_override("font_color", SKILL_COL[id])
+	nm.add_theme_color_override("font_outline_color", Color.BLACK)
+	nm.add_theme_constant_override("outline_size", 6)
+	box.add_child(nm)
+	var cd := Label.new()
+	cd.set_anchors_preset(Control.PRESET_FULL_RECT)
+	cd.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	cd.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	cd.offset_bottom = -4
+	cd.add_theme_font_size_override("font_size", 36)
+	cd.add_theme_color_override("font_outline_color", Color.BLACK)
+	cd.add_theme_constant_override("outline_size", 8)
+	box.add_child(cd)
+	skill_bar.add_child(box)
+	skill_ui[id] = {"box": box, "style": st, "fx": fx, "cd": cd, "name": nm, "frac": 0.0, "casting": false, "want": true}
+
+# 圓角矩形外框的一圈點（從上緣中間開始、順時針）
+func _slot_path_build() -> void:
+	var inset := 2.0
+	var x0 := inset
+	var y0 := inset
+	var x1 := SLOT_W - inset
+	var y1 := SLOT_H - inset
+	var r := SLOT_R - inset
+	var pts: Array = [Vector2(SLOT_W * 0.5, y0)]
+	var corners := [[Vector2(x1 - r, y0 + r), -PI * 0.5], [Vector2(x1 - r, y1 - r), 0.0], [Vector2(x0 + r, y1 - r), PI * 0.5], [Vector2(x0 + r, y0 + r), PI]]
+	for c in corners:
+		for k in 9:
+			var ang: float = (c[1] as float) + PI * 0.5 * k / 8.0
+			pts.append((c[0] as Vector2) + Vector2(cos(ang), sin(ang)) * r)
+	pts.append(Vector2(SLOT_W * 0.5, y0))
+	var total := 0.0
+	slot_path.clear()
+	slot_len.clear()
+	for i in pts.size():
+		if i > 0: total += (pts[i] as Vector2).distance_to(pts[i - 1])
+		slot_path.append(pts[i])
+		slot_len.append(total)
+
+# 外框上、從起點算起距離 d 的位置
+func _slot_point(d: float) -> Vector2:
+	var total: float = slot_len[slot_len.size() - 1]
+	d = fposmod(d, total)
+	for i in range(1, slot_len.size()):
+		if slot_len[i] >= d:
+			var k := (d - slot_len[i - 1]) / maxf(0.001, slot_len[i] - slot_len[i - 1])
+			return slot_path[i - 1].lerp(slot_path[i], k)
+	return slot_path[0]
+
+# 從格子中心往某個角度射出去，碰到格子內緣的位置（冷卻扇形用）
+func _slot_ray(c: Vector2, ang: float) -> Vector2:
+	var d := Vector2(cos(ang), sin(ang))
+	var hx := c.x - 4.0
+	var hy := c.y - 4.0
+	var t := minf(hx / maxf(0.0001, absf(d.x)), hy / maxf(0.0001, absf(d.y)))
+	return c + d * t
+
+func _draw_slot(id: String) -> void:
+	var u: Dictionary = skill_ui[id]
+	var fx: Control = u.fx
+	var c := Vector2(SLOT_W, SLOT_H) * 0.5
+	# 冷卻：像時鐘一樣的暗色扇形，從十二點鐘方向開始，剩多少蓋多少，順時針一路退掉
+	var frac: float = u.frac
+	if frac > 0.0:
+		var pts := PackedVector2Array([c])
+		var n := maxi(2, int(48 * frac))
+		for k in n + 1:
+			var ang := -PI * 0.5 + TAU * (1.0 - frac) + TAU * frac * k / n
+			pts.append(_slot_ray(c, ang))
+		fx.draw_colored_polygon(pts, Color(0, 0, 0, 0.62))
+		# 扇形的邊（指針）畫一條細亮線
+		var ang0 := -PI * 0.5 + TAU * (1.0 - frac)
+		fx.draw_line(c, _slot_ray(c, ang0), Color(1, 1, 1, 0.35), 2.0, true)
+	# 施放中：一段亮光沿著外框繞圈跑，後面拖一條漸淡的尾巴
+	if u.casting:
+		var total: float = slot_len[slot_len.size() - 1]
+		var head := skill_bar_t * total * 1.6
+		var col: Color = SKILL_COL[id]
+		var seg := 16
+		var tail := total * 0.32
+		for k in seg:
+			var d0 := head - tail * k / seg
+			var d1 := head - tail * (k + 1) / seg
+			var a := 1.0 - float(k) / seg
+			var cc := Color(1, 1, 1).lerp(col, clampf(k / 4.0, 0.0, 1.0))
+			cc.a = a
+			fx.draw_line(_slot_point(d0), _slot_point(d1), cc, 6.0 * (0.5 + 0.5 * a), true)
+			# 對面再跑一段，比較熱鬧
+			fx.draw_line(_slot_point(d0 + total * 0.5), _slot_point(d1 + total * 0.5), cc, 6.0 * (0.5 + 0.5 * a), true)
+		fx.draw_circle(_slot_point(head), 5.0, Color(1, 1, 1, 0.95))
+		fx.draw_circle(_slot_point(head + total * 0.5), 5.0, Color(1, 1, 1, 0.95))
+
+func _update_skill_bar(dt: float) -> void:
+	skill_bar_t += dt
+	want_t -= dt
+	var check_want := want_t <= 0.0
+	if check_want: want_t = 0.25
+	# 現在要等多久才輪得到下一招：別招放完的剩餘時間＋兩招間隔
+	var wait := sk_gap
+	if cast != null: wait = maxf(0.0, float(cast.get("total", 0.0)) - float(cast.get("t", 0.0))) + SKILL_GAP
+	for id in skill_ui:
+		var u: Dictionary = skill_ui[id]
+		var left: float = cds.get(id, 0.0)
+		var casting: bool = cast != null and cast.get("skill", "") == id
+		u.frac = 0.0 if casting else clampf(left / maxf(0.01, _cd_max(id)), 0.0, 1.0)
+		u.casting = casting
+		if check_want: u.want = _want(id)
+		(u.fx as Control).queue_redraw()
+		var nm := "%s %d" % [SKILL_INFO[id][0], int(skills[id])]
+		if (u.name as Label).text != nm: (u.name as Label).text = nm
+		# 下面的字：冷卻中＝剩幾秒；冷卻好了但在等＝等待倒數或「等時機」；持續型技能開著＝剩下的持續時間
+		var txt := ""
+		var small := false
+		var tcol := Color.WHITE
+		if casting:
+			txt = "施放"
+			small = true
+		elif left > 0.0:
+			txt = "%.1f" % left if left < 10.0 else str(ceili(left))
+		elif id == "guard" and shield_t > 0.0:
+			txt = "持續 %.1f" % shield_t
+			small = true
+			tcol = SKILL_COL[id]
+		elif id == "clone" and clone_t > 0.0:
+			txt = "持續 %.1f" % clone_t
+			small = true
+			tcol = SKILL_COL[id]
+		elif wait > 0.05:
+			txt = "等待 %.1f" % wait
+			small = true
+			tcol = Color(1.0, 0.9, 0.55)
+		elif not u.want:
+			txt = "等時機"
+			small = true
+			tcol = Color(0.75, 0.75, 0.8)
+		var lb: Label = u.cd
+		if lb.text != txt: lb.text = txt
+		lb.add_theme_font_size_override("font_size", 24 if small else 36)
+		lb.add_theme_color_override("font_color", tcol)
+		var st: StyleBoxFlat = u.style
+		var col: Color
+		if casting: col = (SKILL_COL[id] as Color).darkened(0.4)
+		elif left > 0.0: col = Color(0.35, 0.35, 0.4)
+		else:
+			# 冷卻好了：技能色的框，微微呼吸閃動
+			col = (SKILL_COL[id] as Color).lerp(Color.WHITE, 0.25 + 0.25 * sin(skill_bar_t * 6.0))
+		if st.border_color != col: st.border_color = col
+
+func _xp_need() -> int:
+	return 5 + level * 4
+
+func _gain_xp(n: int) -> void:
+	xp += n
+	while xp >= _xp_need():
+		xp -= _xp_need()
+		level += 1
+		pending_lv += 1
+
+
+func _near(r: float) -> int:
+	var n := 0
+	for e in enemies:
+		if not e.dead and (e.pos as Vector3).distance_to(hero.position) <= r: n += 1
+	return n
+
+
+func _want(id: String) -> bool:
+	match id:
+		"quake": return _near(val.range) >= 3
+		"pierce": return _near(6.0) >= 3
+		"flurry": return _near(2.6) >= 2
+		"roar": return _near(val.s_range) >= 5
+		"chain": return _near(5.0) >= 3
+		"flame": return _near(val.fl_len) >= 3
+		"guard": return shield_t <= 0.0 and _near(1.8) >= 2
+		"clone": return clone_t <= 0.0 and _near(3.5) >= 4
+		"palm": return _near(6.5) >= 5
+		"ult": return _near(val.u_r) >= 10
+	return false
+
+
+func _auto_cast(dt: float) -> void:
+	for id in cds: cds[id] = maxf(0.0, (cds[id] as float) - dt)
+	sk_gap = maxf(0.0, sk_gap - dt)
+	if sk_gap > 0.0 or atk != null or cine != 0 or time_stop: return
+	var fn := {"quake": _cast_quake, "pierce": _cast_pierce, "flurry": _cast_flurry, "roar": _cast_roar, "chain": _cast_chain, "flame": _cast_flame, "guard": _cast_guard, "clone": _cast_clone, "palm": _cast_palm, "ult": _cast_ult}
+
+	var order: Array = skills.keys()
+	if order.has("ult"):
+		order.erase("ult")
+		order.push_front("ult")
+	for id in order:
+		if (cds.get(id, 0.0) as float) > 0.0 or not _want(id): continue
+		(fn[id] as Callable).call()
+		if cast != null:
+			cds[id] = _cd_max(id)
+			fix.foot_lock = false
+			return
+
+
+func _level_up() -> void:
+	pending_lv -= 1
+	var pool: Array = []
+	var fresh: Array = []
+	for id in SKILL_INFO:
+		if not skills.has(id):
+			if skills.size() < MAX_SKILLS: fresh.append(["new", id])
+		elif int(skills[id]) < MAX_LV: pool.append(["up", id])
+	for id in PASSIVE_INFO:
+		if int(passives.get(id, 0)) < MAX_LV: pool.append(["pas", id])
+	fresh.shuffle()
+	pool.shuffle()
+	var offers: Array = []
+	if skills.is_empty():
+		offers = fresh.slice(0, 3)
+	else:
+			# 墨線：同樣的形狀，但用一般混色畫成黑色
+		if skills.size() < 3 and not fresh.is_empty(): offers.append(fresh.pop_front())
+		var rest: Array = fresh + pool
+		rest.shuffle()
+		while offers.size() < 3 and not rest.is_empty(): offers.append(rest.pop_front())
+	if offers.is_empty(): return
+	sfx.play("wave", -5.0, 1.5)
+	if auto_pick:
+		_take(offers[0])
+		return
+	RenderingServer.render_loop_enabled = true
+	var layer := CanvasLayer.new()
+	layer.layer = 40
+	layer.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(layer)
+	var shade := ColorRect.new()
+	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	shade.color = Color(0, 0, 0, 0.6)
+	layer.add_child(shade)
+	var box := VBoxContainer.new()
+	box.set_anchors_preset(Control.PRESET_CENTER)
+	box.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	box.grow_vertical = Control.GROW_DIRECTION_BOTH
+	box.add_theme_constant_override("separation", 22)
+	layer.add_child(box)
+	var font: Font = load("res://assets/fonts/NotoSansTC.ttf")
+	var title := Label.new()
+	title.text = "升到 %d 級！選一個" % level
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_override("font", font)
+	title.add_theme_font_size_override("font_size", 52)
+	title.add_theme_color_override("font_color", Color("ffe14a"))
+	title.add_theme_color_override("font_outline_color", Color.BLACK)
+	title.add_theme_constant_override("outline_size", 12)
+	box.add_child(title)
+	for o in offers:
+		var b := Button.new()
+		b.text = _offer_text(o)
+		b.custom_minimum_size = Vector2(620, 170)
+		b.add_theme_font_override("font", font)
+		b.add_theme_font_size_override("font_size", 34)
+		b.focus_mode = Control.FOCUS_NONE
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = {"new": Color(0.16, 0.12, 0.3, 0.95), "up": Color(0.1, 0.2, 0.32, 0.95), "pas": Color(0.12, 0.24, 0.14, 0.95)} [o[0]]
+		sb.border_color = {"new": Color("c9a0ff"), "up": Color("7fc8ff"), "pas": Color("8fe08f")} [o[0]]
+		sb.set_border_width_all(4)
+		sb.set_corner_radius_all(14)
+		for st in ["normal", "hover", "pressed"]: b.add_theme_stylebox_override(st, sb)
+		b.pressed.connect(func():
+			get_tree().paused = false
+			layer.queue_free()
+			_take(o))
+		box.add_child(b)
+	get_tree().paused = true
+
+func _offer_text(o: Array) -> String:
+	var id: String = o[1]
+	if o[0] == "new": return "【新技能】%s\n%s" % [SKILL_INFO[id][0], SKILL_INFO[id][1]]
+	if o[0] == "up": return "【技能升級】%s　%d 級 → %d 級\n威力提高、冷卻縮短" % [SKILL_INFO[id][0], int(skills[id]), int(skills[id]) + 1]
+	return "【強化】%s　%d 級\n%s" % [PASSIVE_INFO[id][0], int(passives.get(id, 0)) + 1, PASSIVE_INFO[id][1]]
+
+
+func _take(o: Array) -> void:
+	var id: String = o[1]
+	match o[0]:
+		"new":
+			skills[id] = 1
+			cds[id] = 0.5
+			_skill_slot(id)
+			if id == "clone": _clone_prepare(int(val.cl_n))
+			_banner("學會「%s」" % SKILL_INFO[id][0], 1.4)
+		"up":
+			skills[id] = int(skills[id]) + 1
+			for u in SKILL_UP[id]: val[u[0]] = (val[u[0]] as float) * (u[1] as float) + (u[2] as float)
+			val.cl_n = minf(4.0, val.cl_n)
+			if id == "clone": _clone_prepare(int(val.cl_n))
+			_banner("「%s」升到 %d 級" % [SKILL_INFO[id][0], int(skills[id])], 1.2)
+		"pas":
+			passives[id] = int(passives.get(id, 0)) + 1
+			match id:
+				"iron":
+					base_dmg *= 1.2
+					BASE_DMG = base_dmg
+				"quick": atk_speed *= 1.12
+				"vital": crit_chance += 0.08
+				"thick":
+					max_hp += 25.0
+					hp = max_hp
+				"reach":
+					attack_range += 0.3
+					ring_mesh.inner_radius = attack_range - 0.04
+					ring_mesh.outer_radius = attack_range
+				"breath": heal_kill += 0.4
+			_banner("%s %d 級" % [PASSIVE_INFO[id][0], int(passives[id])], 1.2)
+
+	var parts: Array = []
+	for k in passives: parts.append("%s%d" % [PASSIVE_INFO[k][0], int(passives[k])])
+	var txt := "等級 %d" % level
+	if not parts.is_empty(): txt += "　" + "　".join(parts)
+	hud_skills.text = txt
+
+# ---------------- 測試用 ----------------
+# 例：godot --path . res://skill_lab.tscn -- --cast=1.0 --shots=1.3,1.5,2.2 （--range= --dmg= --knock= 指定數值、--walk 讓敵人走動）
 func _test_args() -> void:
 	var shots: Array = []
 	var args := OS.get_cmdline_user_args()
-	if not args.is_empty(): auto_quality = false   # 測試截圖時固定用高畫質
+	if not args.is_empty():
+		auto_quality = false
+		auto_pick = true
 	for a in args:
 		if a.begins_with("--lod="): EnemyRig.lod_bias = float(a.split("=")[1])
 		if a.begins_with("--seed="): seed(int(a.split("=")[1]))      # 固定亂數，測試才能重現（要放在 --spawn 前面）
 	for a in args:
 		if a == "--god": god = true
 		elif a == "--close": close_cam = true
+		elif a == "--spikes": spikes = true
+		elif a == "--showpick": auto_pick = false
+		elif a.begins_with("--skills="):
+
+			var want_ids: Array = SKILL_INFO.keys() if a.split("=")[1] == "all" else Array(a.split("=")[1].split(","))
+			for id in want_ids:
+				skills[id] = 1
+				cds[id] = 0.5
+				_skill_slot(id)
+				if id == "clone": _clone_prepare(int(val.cl_n))
+		elif a.begins_with("--wave="): wave = int(a.split("=")[1]) - 1
 		elif a == "--cinezoom": cine_zoom = true      # 終結鏡頭用拉近到肩後的版本
 		elif a.begins_with("--weather="): street.set_weather(a.split("=")[1], true)
 		elif a.begins_with("--tod="):
@@ -920,6 +1583,7 @@ func _test_args() -> void:
 		await get_tree().create_timer(s - (shots[i - 1] if i > 0 else 0.0)).timeout
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png("user://shot_%d.png" % i)
+		print("　等級 %d｜技能 %s｜強化 %s｜第 %d 波" % [level, str(skills), str(passives), wave])
 		print("截圖 %d 秒：敵人 %d 擊倒 %d 血量 %d｜主角身體離中心最遠 %.2f 公尺（上限 %.2f）｜敵人被推動的最大速度 %.2f｜敵人出拳 %d 次、打中主角 %d 次、出拳時超出攻擊距離最多 %.2f 公尺" % [s, enemies.size(), kills, hp, dbg_far, attack_range - BODY_HALF, dbg_push, dbg_punches, dbg_hurts, dbg_far_punch])
 		i += 1
 	get_tree().quit()
