@@ -283,7 +283,7 @@ func _build_hud() -> void:
 	tune = TunePanel.new()
 	tune.offset_bottom = -94
 	root.add_child(tune)
-	for item in [["時段", _cycle_tod], ["天氣", _cycle_weather], ["畫質", _cycle_quality], ["速度", tune.toggle], ["血腥", _toggle_gore], ["省電", _toggle_eco], ["檢視", _open_viewer], ["重整", HeroRig.reload_page.bind(get_tree())]]:
+	for item in [["時段", _cycle_tod], ["天氣", _cycle_weather], ["畫質", _cycle_quality], ["速度", tune.toggle], ["血腥", _toggle_gore], ["省電", _toggle_eco], ["檢視", _open_viewer], ["暫停", _pause_game]]:
 		var b := Button.new()
 		b.text = item[0]
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -292,6 +292,7 @@ func _build_hud() -> void:
 		b.pressed.connect(item[1])
 		row.add_child(b)
 		b.add_theme_font_size_override("font_size", 26)      # 按鈕變多了，字縮小一點才放得下
+		if item[0] == "暫停": _bind_key(b, KEY_P)
 		if item[0] == "省電":
 			eco_btn = b
 			b.text = "省電開" if eco else "省電關"
@@ -993,6 +994,7 @@ func _on_pose() -> void:
 
 # 測試用：骨架全部算完、真正要畫的那個姿勢離擂台中心多遠
 func _dbg_ring() -> void:
+	if not skel.is_inside_tree(): return
 	var hw: Vector3 = skel.global_transform * skel.get_bone_global_pose(hips_bone).origin
 	dbg_far = maxf(dbg_far, Vector2(hw.x, hw.z).length())
 
@@ -1540,6 +1542,89 @@ func _auto_cast(dt: float) -> void:
 			return
 
 
+func _bind_key(button: Button, code: Key) -> void:
+	var key := InputEventKey.new()
+	key.keycode = code
+	button.shortcut = Shortcut.new()
+	button.shortcut.events = [key]
+	button.shortcut_feedback = false
+
+# 暫停與升級共用遮罩。只有選單接收輸入，底下的戰鬥和按鈕一起停住。
+func _menu(heading: String) -> VBoxContainer:
+	var layer := CanvasLayer.new()
+	layer.layer = 40
+	layer.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(layer)
+	var shade := ColorRect.new()
+	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	shade.color = Color(0, 0, 0, 0.6)
+	layer.add_child(shade)
+	var box := VBoxContainer.new()
+	box.set_anchors_preset(Control.PRESET_CENTER)
+	box.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	box.grow_vertical = Control.GROW_DIRECTION_BOTH
+	box.add_theme_constant_override("separation", 22)
+	layer.add_child(box)
+	var font: Font = load("res://assets/fonts/NotoSansTC.ttf")
+	var title := Label.new()
+	title.text = heading
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_override("font", font)
+	title.add_theme_font_size_override("font_size", 52)
+	title.add_theme_color_override("font_color", Color("ffe14a"))
+	title.add_theme_color_override("font_outline_color", Color.BLACK)
+	title.add_theme_constant_override("outline_size", 12)
+	box.add_child(title)
+	get_tree().paused = true
+	return box
+
+func _menu_line(box: VBoxContainer, text: String) -> Label:
+	var line := Label.new()
+	line.text = text
+	line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	line.add_theme_font_override("font", load("res://assets/fonts/NotoSansTC.ttf"))
+	line.add_theme_font_size_override("font_size", 30)
+	box.add_child(line)
+	return line
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and is_node_ready() and not dbg_on:
+		_pause_game()
+
+func _pause_game() -> void:
+	if get_tree().paused or dead or won: return
+	var box := _menu("戰鬥暫停")
+	var layer := box.get_parent()
+	_menu_line(box, "第 %d／%d 波　　擊倒 %d" % [maxi(wave, 1), MAX_WAVE, kills])
+	_menu_line(box, "等級 %d　　生命 %d／%d" % [level, ceili(hp), ceili(max_hp)])
+	var resume := Button.new()
+	var reset := Button.new()
+	var confirm := Button.new()
+	for button: Button in [confirm, resume, reset]:
+		button.custom_minimum_size = Vector2(480, 100)
+		button.focus_mode = Control.FOCUS_NONE
+		button.add_theme_font_override("font", load("res://assets/fonts/NotoSansTC.ttf"))
+		button.add_theme_font_size_override("font_size", 36)
+		box.add_child(button)
+	resume.text = "繼續戰鬥（P）"
+	resume.add_theme_color_override("font_color", Color("ffe14a"))
+	_bind_key(resume, KEY_P)
+	resume.pressed.connect(func():
+		layer.queue_free()
+		get_tree().paused = false)
+	reset.text = "重新開始"
+	confirm.text = "放棄本局並重開"
+	confirm.add_theme_color_override("font_color", Color("ff847b"))
+	confirm.hide()
+	reset.pressed.connect(func():
+		reset.hide()
+		confirm.show())
+	confirm.pressed.connect(func():
+		if layer.is_queued_for_deletion(): return
+		layer.queue_free()
+		get_tree().paused = false
+		HeroRig.reload_page(get_tree()))
+
 func _level_up() -> void:
 	pending_lv -= 1
 	var pool: Array = []
@@ -1566,32 +1651,13 @@ func _level_up() -> void:
 	if auto_pick:
 		_take(_smart_pick(offers) if smart else offers[0])
 		return
-	var layer := CanvasLayer.new()
-	layer.layer = 40
-	layer.process_mode = Node.PROCESS_MODE_ALWAYS
-	add_child(layer)
-	var shade := ColorRect.new()
-	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
-	shade.color = Color(0, 0, 0, 0.6)
-	layer.add_child(shade)
-	var box := VBoxContainer.new()
-	box.set_anchors_preset(Control.PRESET_CENTER)
-	box.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	box.grow_vertical = Control.GROW_DIRECTION_BOTH
-	box.add_theme_constant_override("separation", 22)
-	layer.add_child(box)
+	var box := _menu("升到 %d 級！選一個" % level)
+	var layer := box.get_parent()
 	var font: Font = load("res://assets/fonts/NotoSansTC.ttf")
-	var title := Label.new()
-	title.text = "升到 %d 級！選一個" % level
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_override("font", font)
-	title.add_theme_font_size_override("font_size", 52)
-	title.add_theme_color_override("font_color", Color("ffe14a"))
-	title.add_theme_color_override("font_outline_color", Color.BLACK)
-	title.add_theme_constant_override("outline_size", 12)
-	box.add_child(title)
 	for o in offers:
 		var b := Button.new()
+		var index := box.get_child_count()
+		_bind_key(b, KEY_1 + index - 1)
 		b.text = _offer_text(o)
 		b.custom_minimum_size = Vector2(620, 170)
 		b.add_theme_font_override("font", font)
@@ -1604,11 +1670,12 @@ func _level_up() -> void:
 		sb.set_corner_radius_all(14)
 		for st in ["normal", "hover", "pressed"]: b.add_theme_stylebox_override(st, sb)
 		b.pressed.connect(func():
+			if layer.is_queued_for_deletion(): return
 			get_tree().paused = false
 			layer.queue_free()
 			_take(o))
 		box.add_child(b)
-	get_tree().paused = true
+	_menu_line(box, "點選卡片或按數字鍵 1～%d" % offers.size())
 
 func _offer_text(o: Array) -> String:
 	var id: String = o[1]
